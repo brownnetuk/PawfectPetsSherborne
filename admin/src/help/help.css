@@ -1,0 +1,421 @@
+/* Settings > Help. Everything is scoped under .help-guide so the guide's
+   type and diagram styles can't leak into the rest of the dashboard. Colours
+   come from the app's own tokens (index.css), and the booking kinds use the
+   same fills as the Calendar pills (BookingsPage KIND_COLORS). */
+.help-guide {
+  --h-walk: #d9f2e3;
+  --h-walk-fg: #1f6a43;
+  --h-visit: #fff4cc;
+  --h-visit-fg: #8a6d00;
+  --h-daycare: #ede9fe;
+  --h-daycare-fg: #6d28d9;
+  --h-boarding: #ccfbf1;
+  --h-boarding-fg: #0f766e;
+  --h-appt: #dbeafe;
+  --h-appt-fg: #1d4ed8;
+  --h-good: #1f7a4d;
+  --h-good-light: #e3f4ea;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+  color: var(--ink);
+  line-height: 1.6;
+}
+
+/* --- left-hand contents --- */
+.help-toc {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: var(--sage);
+  border-radius: var(--radius-lg);
+}
+.help-search {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.9rem;
+  background: var(--card);
+  color: var(--ink);
+}
+.help-search:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.help-toc-group + .help-toc-group {
+  margin-top: 6px;
+}
+.help-toc-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.help-toc-group-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 8px 4px;
+}
+.help-toc button {
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 0.88rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+.help-toc button:hover {
+  background: var(--accent-light);
+}
+.help-toc button.active {
+  background: var(--brand-green);
+  color: white;
+  font-weight: 700;
+}
+.help-toc-empty {
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 0 8px;
+}
+
+/* --- main column --- */
+.help-main {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+}
+.help-hero {
+  background: var(--brand-green);
+  color: white;
+  border-radius: var(--radius-lg);
+  padding: 28px 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: relative;
+  overflow: hidden;
+}
+.help-hero::after {
+  content: '';
+  position: absolute;
+  right: -70px;
+  top: -90px;
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  background: var(--highlight);
+  opacity: 0.16;
+  pointer-events: none;
+}
+.help-hero > * {
+  position: relative;
+  z-index: 1;
+}
+.help-hero h2 {
+  margin: 0;
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  line-height: 1.15;
+  color: white;
+}
+.help-hero p {
+  margin: 0;
+  max-width: 70ch;
+  opacity: 0.92;
+}
+.help-hero .help-eyebrow {
+  color: var(--highlight);
+}
+.help-quicklinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  position: relative;
+  z-index: 1;
+}
+.help-quicklinks button {
+  background: rgba(255, 255, 255, 0.14);
+  color: white;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.help-quicklinks button:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.help-section {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 26px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  scroll-margin-top: 16px;
+  box-shadow: var(--shadow-sm);
+}
+.help-section > header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.help-eyebrow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.help-section h2 {
+  margin: 0;
+  font-size: 1.45rem;
+  line-height: 1.2;
+}
+.help-section h3 {
+  margin: 6px 0 0;
+  font-size: 1.05rem;
+  line-height: 1.25;
+}
+.help-section p {
+  margin: 0;
+  max-width: 78ch;
+}
+.help-lede {
+  color: var(--muted);
+  font-size: 1.02rem;
+}
+.help-section ul,
+.help-section ol {
+  margin: 0;
+  padding-left: 1.25em;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 80ch;
+}
+.help-where {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.82rem;
+}
+.help-where span {
+  background: var(--accent-light);
+  color: var(--accent-dark);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-weight: 700;
+}
+
+/* key idea / tip / warning callouts */
+.help-callout {
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 84ch;
+  background: var(--accent-light);
+  border-left: 4px solid var(--accent);
+}
+.help-callout strong:first-child {
+  color: var(--accent-dark);
+}
+.help-callout.tip {
+  background: var(--h-good-light);
+  border-left-color: var(--h-good);
+}
+.help-callout.tip strong:first-child {
+  color: var(--h-good);
+}
+.help-callout.warn {
+  background: var(--error-light);
+  border-left-color: var(--action);
+}
+.help-callout.warn strong:first-child {
+  color: var(--action-dark);
+}
+
+/* cards in a grid */
+.help-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.help-card {
+  background: var(--sage);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.help-card h4 {
+  margin: 0;
+  font-size: 0.98rem;
+}
+.help-card p,
+.help-card ul {
+  font-size: 0.9rem;
+}
+.help-card.walk { background: var(--h-walk); }
+.help-card.walk h4 { color: var(--h-walk-fg); }
+.help-card.visit { background: var(--h-visit); }
+.help-card.visit h4 { color: var(--h-visit-fg); }
+.help-card.daycare { background: var(--h-daycare); }
+.help-card.daycare h4 { color: var(--h-daycare-fg); }
+.help-card.boarding { background: var(--h-boarding); }
+.help-card.boarding h4 { color: var(--h-boarding-fg); }
+.help-card.appt { background: var(--h-appt); }
+.help-card.appt h4 { color: var(--h-appt-fg); }
+
+/* tables */
+.help-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.help-table-wrap table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9rem;
+}
+.help-table-wrap th,
+.help-table-wrap td {
+  text-align: left;
+  vertical-align: top;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.help-table-wrap th {
+  background: var(--sage);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.help-table-wrap tr:last-child td {
+  border-bottom: 0;
+}
+.help-table-wrap td:first-child {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.help-yes { color: var(--h-good); font-weight: 700; }
+.help-no { color: var(--action); font-weight: 700; }
+.help-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.55em;
+  height: 1.55em;
+  padding: 0 0.35em;
+  margin-right: 6px;
+  border-radius: 999px;
+  background: var(--brand-green);
+  color: white;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.help-section code {
+  font-size: 0.86em;
+  background: var(--accent-light);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* --- diagrams --- */
+.help-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.help-figure-scroll {
+  overflow-x: auto;
+  background: var(--sage);
+  border-radius: var(--radius-md);
+  padding: 14px;
+}
+.help-figure-scroll svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--ink);
+}
+.help-figure figcaption {
+  font-size: 0.85rem;
+  color: var(--muted);
+  max-width: 84ch;
+}
+.help-guide svg .d-box { fill: var(--card); stroke: var(--border); stroke-width: 1.5; }
+.help-guide svg .d-hub { fill: var(--accent-light); stroke: var(--accent); stroke-width: 1.5; }
+.help-guide svg .d-strong { fill: var(--card); stroke: var(--accent); stroke-width: 2; }
+.help-guide svg .d-brand { fill: var(--brand-green); }
+.help-guide svg .d-hl { fill: var(--highlight); }
+.help-guide svg .d-warnbox { fill: var(--error-light); stroke: var(--action); stroke-width: 1.5; }
+.help-guide svg .d-goodbox { fill: var(--h-good-light); stroke: var(--h-good); stroke-width: 1.5; }
+.help-guide svg .d-ghost { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 3; }
+.help-guide svg .d-walk { fill: var(--h-walk); }
+.help-guide svg .d-visit { fill: var(--h-visit); }
+.help-guide svg .d-daycare { fill: var(--h-daycare); }
+.help-guide svg .d-boarding { fill: var(--h-boarding); }
+.help-guide svg .d-appt { fill: var(--h-appt); }
+.help-guide svg .d-low { fill: var(--h-good-light); }
+.help-guide svg .d-med { fill: var(--warn-light); }
+.help-guide svg .d-high { fill: var(--error-light); }
+.help-guide svg .d-t { fill: currentColor; font-family: var(--font); font-size: 13px; }
+.help-guide svg .d-s { fill: var(--muted); font-family: var(--font); font-size: 11.5px; }
+.help-guide svg .d-h { fill: currentColor; font-family: var(--font); font-size: 14px; font-weight: 700; }
+.help-guide svg .d-white { fill: white; }
+.help-guide svg .d-a { fill: var(--accent); font-family: var(--font); font-size: 12px; font-weight: 700; }
+.help-guide svg .d-w { fill: var(--action); font-family: var(--font); font-size: 12px; font-weight: 700; }
+.help-guide svg .d-g { fill: var(--h-good); font-family: var(--font); font-size: 12px; font-weight: 700; }
+.help-guide svg .d-line { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.help-guide svg .d-line-acc { stroke: var(--accent); stroke-width: 2; fill: none; }
+.help-guide svg .d-line-warn { stroke: var(--action); stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+.help-guide svg .d-axis { stroke: var(--border); stroke-width: 1; }
+.help-guide svg .d-head { fill: var(--muted); }
+.help-guide svg .d-head-acc { fill: var(--accent); }
+.help-guide svg .d-head-warn { fill: var(--action); }
+
+@media (max-width: 960px) {
+  .help-guide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .help-toc {
+    position: static;
+    max-height: none;
+  }
+  .help-toc-groups {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .help-section {
+    padding: 18px 16px;
+  }
+  .help-hero {
+    padding: 22px 18px;
+  }
+}
