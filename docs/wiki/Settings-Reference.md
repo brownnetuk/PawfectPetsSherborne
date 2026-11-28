@@ -16,6 +16,7 @@ Everything configurable lives in **Settings** in the admin dashboard. Changing s
 | **Finance** | Bank accounts (with a default), payment methods, expense categories and vendors (import and export as CSV) |
 | **Notifications** | Which staff push notifications are sent, and when |
 | **Recycle Bin** | Everything deleted anywhere (admin, staff app or customer app). Anyone can restore; permanent deletion needs `recycleBin.purge`. |
+| **Help** | A built-in guide to how the whole app works, with diagrams: customers, the calendar, bookings to invoices, boarding, forms, compliance, money, the apps and settings. Searchable, with a contents list. Its content lives in `admin/src/help/`, so update it there when a feature changes. |
 
 ## Settings that live outside the app
 

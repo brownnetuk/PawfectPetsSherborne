@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { API_URL } from '../api/client';
 import * as api from '../api/client';
@@ -52,6 +52,9 @@ import type {
   VisitMapping,
 } from '../types';
 
+// Settings > Help is a large, static guide, so it only loads when opened.
+const HelpTab = lazy(() => import('../help/HelpTab'));
+
 const INTAKE_URL = import.meta.env.VITE_INTAKE_URL ?? 'http://localhost:5173';
 
 type Tab =
@@ -66,7 +69,8 @@ type Tab =
   | 'forms'
   | 'financial'
   | 'notifications'
-  | 'recycleBin';
+  | 'recycleBin'
+  | 'help';
 
 const TAB_LABELS: Record<Tab, string> = {
   business: 'Business Info',
@@ -81,6 +85,7 @@ const TAB_LABELS: Record<Tab, string> = {
   financial: 'Finance',
   notifications: 'Notifications',
   recycleBin: 'Recycle Bin',
+  help: 'Help',
 };
 
 export default function SettingsPage() {
@@ -95,7 +100,7 @@ export default function SettingsPage() {
       </div>
 
       <div className="tabs">
-        {(['business', 'staff', 'email', 'templates', 'invoices', 'bookings', 'boarding', 'preBoarding', 'forms', 'financial', 'notifications', 'recycleBin'] as Tab[]).map((t) => (
+        {(['business', 'staff', 'email', 'templates', 'invoices', 'bookings', 'boarding', 'preBoarding', 'forms', 'financial', 'notifications', 'recycleBin', 'help'] as Tab[]).map((t) => (
           <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
             {TAB_LABELS[t]}
           </button>
@@ -114,6 +119,11 @@ export default function SettingsPage() {
       {tab === 'financial' && <FinancialTab />}
       {tab === 'notifications' && <NotificationsSettingsTab />}
       {tab === 'recycleBin' && <RecycleBinTab />}
+      {tab === 'help' && (
+        <Suspense fallback={<p className="muted">Loading help…</p>}>
+          <HelpTab />
+        </Suspense>
+      )}
     </div>
   );
 }
