@@ -2,6 +2,7 @@ import {
   BookedRow,
   checkLines,
   differenceLines,
+  explainProblems,
   formatDates,
   rebuildLines,
   TravelPlan,
@@ -166,5 +167,40 @@ describe('invoice booking lines', () => {
         line('Travel', 3, 2),
       ]),
     ).toBeNull();
+  });
+
+  it('spells out what is missing or extra on a mismatched invoice', () => {
+    const second = (id: string, date: string) =>
+      walk(id, date, { productName: '2nd Dog Walk', animals: ['Max'] });
+    const rows = [
+      walk('a', '2026-11-02'),
+      walk('b', '2026-11-03'),
+      walk('c', '2026-11-04'),
+      second('d', '2026-11-02'),
+    ];
+    const lines = [line('30 min Walk', 2, 15), line('2nd Dog Walk', 2, 8)];
+    const check = checkLines(lines, rows, null);
+    const { problems, hints } = explainProblems(
+      check.problems,
+      rows,
+      [
+        { ...second('e', '2026-11-03'), invoiceNumber: 'INV-0042' },
+        second('f', '2026-11-20'),
+      ],
+      null,
+    );
+    expect(problems[0].summary).toBe(
+      'The invoice charges for 2, but 3 are linked, so 1 isn’t being charged for.',
+    );
+    expect(problems[0].linked).toBe(
+      'Linked: Biscuit · 3 walks: Mon 2 – Wed 4 Nov',
+    );
+    expect(problems[1].notes).toEqual([
+      'Not on any invoice: Max · 1 walk: Fri 20 Nov',
+      'On INV-0042 instead: Max · 1 walk: Tue 3 Nov',
+    ]);
+    expect(hints[0]).toContain(
+      'probably changed from 2nd Dog Walk to 30 min Walk',
+    );
   });
 });

@@ -329,17 +329,103 @@ export function withDetails(
     }
     const covered = byName.get(line.description);
     if (!covered || covered.length === 0) return rest;
-    const animals = [...new Set(covered.flatMap((r) => r.animals))].filter(
-      Boolean,
-    );
-    const lead = [animals.join(', '), countLabel(covered)]
-      .filter(Boolean)
-      .join(' · ');
-    return {
-      ...rest,
-      details: `${lead}: ${formatDates(covered.map((r) => r.date))}`,
-    };
+    return { ...rest, details: describeRows(covered) };
   });
+}
+
+// "Biscuit · 3 walks: Tue 3, Thu 5, Sat 7 Nov".
+export function describeRows(rows: BookedRow[]): string {
+  const animals = [...new Set(rows.flatMap((r) => r.animals))].filter(Boolean);
+  const lead = [animals.join(', '), countLabel(rows)]
+    .filter(Boolean)
+    .join(' · ');
+  return `${lead}: ${formatDates(rows.map((r) => r.date))}`;
+}
+
+// A booking near the invoice's dates that isn't linked to it: either on no
+// invoice, or on another one.
+export interface NearbyRow extends BookedRow {
+  invoiceNumber?: string;
+}
+
+export interface ExplainedProblem extends LineProblem {
+  // What's charged against what's linked, in a sentence.
+  summary: string;
+  // The linked bookings behind the count ("Biscuit · 5 walks: ...").
+  linked: string | null;
+  // Bookings for the same thing in the same month(s) that aren't linked
+  // here, which may be the ones the invoice charges for.
+  notes: string[];
+}
+
+// Spells out each mismatch: which bookings are linked, how many more or
+// fewer the invoice charges for, and which bookings nearby might be the
+// missing ones. `hints` covers patterns across lines (one product up by as
+// many as another is down: most likely a booking changed after invoicing).
+export function explainProblems(
+  problems: LineProblem[],
+  rows: BookedRow[],
+  nearby: NearbyRow[],
+  travel: TravelPlan | null,
+): { problems: ExplainedProblem[]; hints: string[] } {
+  const explained = problems.map((p): ExplainedProblem => {
+    const isTravel = !!travel && p.description === travel.name;
+    const diff = Math.abs(p.onLines - p.booked);
+    const linkedRows = rows.filter((r) => r.productName === p.description);
+    let summary: string;
+    if (p.booked > p.onLines) {
+      summary = `The invoice charges for ${p.onLines}, but ${p.booked} are linked, so ${diff} ${diff === 1 ? 'isn’t' : 'aren’t'} being charged for.`;
+    } else if (p.booked === 0) {
+      summary = `The invoice charges for ${p.onLines}, but none are linked.`;
+    } else {
+      summary = `The invoice charges for ${p.onLines}, but only ${p.booked} ${p.booked === 1 ? 'is' : 'are'} linked, so ${diff} ${diff === 1 ? 'has' : 'have'} no booking behind ${diff === 1 ? 'it' : 'them'}.`;
+    }
+    let linked: string | null = null;
+    if (isTravel) {
+      const units = travelUnits(rows);
+      const parts = [
+        travel.visits && units.visits > 0 && plural(units.visits, 'visit'),
+        travel.walks && units.walks > 0 && plural(units.walks, 'walk'),
+      ].filter((x): x is string => !!x);
+      linked = parts.length
+        ? `Counted from the linked ${parts.join(' and ')}.`
+        : 'No linked visits or walks carry travel.';
+    } else if (linkedRows.length > 0) {
+      linked = `Linked: ${describeRows(linkedRows)}`;
+    }
+    const notes: string[] = [];
+    if (!isTravel && p.onLines > p.booked) {
+      const same = nearby.filter((r) => r.productName === p.description);
+      const groups = new Map<string, NearbyRow[]>();
+      for (const r of same) {
+        const key = r.invoiceNumber ?? '';
+        groups.set(key, [...(groups.get(key) ?? []), r]);
+      }
+      const unlinked = groups.get('');
+      if (unlinked) notes.push(`Not on any invoice: ${describeRows(unlinked)}`);
+      for (const [num, list] of groups) {
+        if (num) notes.push(`On ${num} instead: ${describeRows(list)}`);
+      }
+    }
+    return { ...p, summary, linked, notes };
+  });
+
+  const hints: string[] = [];
+  const own = explained.filter((p) => !travel || p.description !== travel.name);
+  const used = new Set<string>();
+  for (const over of own) {
+    if (over.onLines <= over.booked || used.has(over.description)) continue;
+    const k = over.onLines - over.booked;
+    const under = own.find(
+      (u) => !used.has(u.description) && u.booked - u.onLines === k,
+    );
+    if (!under) continue;
+    used.add(over.description).add(under.description);
+    hints.push(
+      `${k} more ${under.description} ${k === 1 ? 'is' : 'are'} linked than charged, and ${k} fewer ${over.description}. ${k === 1 ? 'A booking was' : `${k} bookings were`} probably changed from ${over.description} to ${under.description} after the invoice was made.`,
+    );
+  }
+  return { problems: explained, hints };
 }
 
 export function bookingDates(rows: BookedRow[]): string[] {

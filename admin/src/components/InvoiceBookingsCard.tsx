@@ -223,10 +223,22 @@ export default function InvoiceBookingsCard({ invoice, refreshToken, onChanged, 
           <strong style={{ fontSize: '0.98rem' }}>The lines and the linked bookings don’t match</strong>
           <div style={{ marginTop: 6 }}>
             {check.problems.map((p) => (
-              <div key={p.description} style={listRow}>
-                <span>
-                  <strong>{p.description}</strong>: {p.onLines} on the invoice, {p.booked} from the linked bookings
-                </span>
+              <div key={p.description} style={{ ...listRow, display: 'block' }}>
+                <div>
+                  <strong>{p.description}</strong>:{' '}
+                  {p.summary ?? `${p.onLines} on the invoice, ${p.booked} from the linked bookings`}
+                </div>
+                {p.linked && <div style={{ fontSize: '0.85rem', marginTop: 2 }}>{p.linked}</div>}
+                {(p.notes ?? []).map((n) => (
+                  <div key={n} style={{ fontSize: '0.85rem', marginTop: 2 }}>
+                    {n}
+                  </div>
+                ))}
+              </div>
+            ))}
+            {(check.hints ?? []).map((h) => (
+              <div key={h} style={{ ...listRow, display: 'block', fontStyle: 'italic' }}>
+                {h}
               </div>
             ))}
             {suggestions.length > 0 && (
