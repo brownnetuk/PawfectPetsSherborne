@@ -17,6 +17,7 @@ import {
   LogoutIcon,
   ReportsIcon,
   SettingsIcon,
+  HelpIcon,
   TrainingIcon,
 } from '../components/icons';
 
@@ -178,6 +179,10 @@ export default function Layout() {
           <NavLink to="/settings" className={({ isActive }) => (isActive ? 'active' : '')}>
             <SettingsIcon />
             Settings
+          </NavLink>
+          <NavLink to="/help" className={({ isActive }) => (isActive ? 'active' : '')}>
+            <HelpIcon />
+            Help
           </NavLink>
         </nav>
       </aside>

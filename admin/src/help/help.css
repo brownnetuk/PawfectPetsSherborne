@@ -1,4 +1,4 @@
-/* Settings > Help. Everything is scoped under .help-guide so the guide's
+/* The Help page. Everything is scoped under .help-guide so the guide's
    type and diagram styles can't leak into the rest of the dashboard. Colours
    come from the app's own tokens (index.css), and the booking kinds use the
    same fills as the Calendar pills (BookingsPage KIND_COLORS). */

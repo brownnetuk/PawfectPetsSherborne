@@ -138,7 +138,6 @@ export function SettingsGuide() {
           ['Finance', 'Bank accounts, payment methods, expense categories and vendors.'],
           ['Notifications', 'Which staff notifications are sent, and when.'],
           ['Recycle Bin', 'Everything deleted, ready to restore.'],
-          ['Help', 'This guide.'],
         ]}
       />
     </Section>
