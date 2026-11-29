@@ -247,6 +247,18 @@ export class Invoice extends Document {
   // warning, or settled a sent invoice's changes another way.
   @Prop({ default: false })
   lineCheckDismissed?: boolean;
+
+  // Automatic overdue reminders already emailed, by their day number (2, 4,
+  // 7, 10 -- see overdue-reminders.util.ts), so none is ever sent twice.
+  // Reminders sent by hand (Overdue Payment) aren't counted here.
+  @Prop({ type: [Number], default: [] })
+  overdueRemindersSent: number[];
+
+  // Set once the invoice is still unpaid past the last automatic reminder:
+  // shown as a "Very Overdue" badge alongside its Overdue status, with no
+  // email. Cleared if it stops being overdue (paid, cancelled, due date moved).
+  @Prop()
+  veryOverdueAt?: Date;
 }
 
 export const InvoiceSchema = SchemaFactory.createForClass(Invoice);

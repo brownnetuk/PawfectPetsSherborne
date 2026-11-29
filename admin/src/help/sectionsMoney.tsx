@@ -163,7 +163,7 @@ export function Invoices() {
           ['Request Deposit', 'Emails a deposit request for the percentage in Settings › Business Info.'],
           ['Payments', 'Record money against it (next section).'],
           ['Tick Bookings', 'Tag calendar bookings to this invoice. A Draft or Scheduled invoice\'s lines follow; a sent one is flagged with the change.'],
-          ['Overdue Payment', 'Sends a reminder for an unpaid invoice past its due date.'],
+          ['Overdue Payment', 'Sends a reminder for an unpaid invoice past its due date. Reminders also go out automatically at 2, 4, 7 and 10 days overdue (9am to 6pm), then the invoice is flagged Very Overdue with no more emails. Turn them off for one customer on Customer Defaults.'],
           ['Activity', 'Created, sent, read, payments, reminders and schedule changes.'],
         ]}
       />

@@ -224,6 +224,10 @@ export class CreateCustomerDto {
   travelChargeableWalks?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  overdueRemindersOff?: boolean;
+
+  @IsOptional()
   @ValidateIf((_, v) => v !== null)
   @IsMongoId()
   travelProduct?: string | null;

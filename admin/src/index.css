@@ -573,6 +573,7 @@ tbody tr:last-child td {
 .badge-declined { background: var(--error-light); color: var(--error); }
 .badge-expired { background: #eceff2; color: var(--muted); }
 .badge-partially_paid { background: var(--warn-light); color: var(--warn); margin-left: 6px; }
+.badge-very_overdue { background: #7f1d1d; color: white; margin-left: 6px; }
 .badge-review { background: var(--warn-light); color: var(--warn); }
 .badge-live { background: var(--sage-badge); color: var(--brand-green); }
 .badge-low { background: var(--sage-badge); color: var(--brand-green); }

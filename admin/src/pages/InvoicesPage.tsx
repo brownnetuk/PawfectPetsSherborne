@@ -29,6 +29,20 @@ function isPartiallyPaid(inv: Invoice): boolean {
   return inv.status === 'sent' && paid > 0 && paid < inv.total;
 }
 
+// Still unpaid after the last automatic overdue reminder (10 days overdue --
+// see InvoicesService.flagVeryOverdue()). Another derived badge: the status
+// stays Overdue.
+function isVeryOverdue(inv: Invoice): boolean {
+  return inv.status === 'overdue' && !!inv.veryOverdueAt;
+}
+
+function remindersTitle(inv: Invoice): string {
+  const sent = inv.overdueRemindersSent ?? [];
+  return sent.length
+    ? `Automatic reminders sent at ${sent.join(', ')} days overdue`
+    : 'No automatic reminders sent';
+}
+
 type Tab = 'invoices' | 'quotes';
 type SortDir = 'asc' | 'desc';
 
@@ -154,6 +168,7 @@ const INVOICE_FILTER_STATUSES = [
   { value: 'outstanding', label: 'Outstanding (balance due)' },
   ...INVOICE_STATUSES.map((s) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1) })),
   { value: 'partially_paid', label: 'Partially paid' },
+  { value: 'very_overdue', label: 'Very overdue' },
 ];
 const QUICK_INVOICE_STATUSES: InvoiceStatus[] = ['paid', 'sent', 'draft'];
 const QUOTE_FILTER_STATUSES = QUOTE_STATUSES.map((s) => ({ value: s, label: s.charAt(0).toUpperCase() + s.slice(1) }));
@@ -191,6 +206,8 @@ function matchesInvoiceFilters(inv: Invoice, f: Filters): boolean {
     if (inv.status === 'cancelled' || inv.status === 'draft' || inv.status === 'scheduled' || inv.total - (inv.amountPaid ?? 0) <= 0) return false;
   } else if (f.status === 'partially_paid') {
     if (!isPartiallyPaid(inv)) return false;
+  } else if (f.status === 'very_overdue') {
+    if (!isVeryOverdue(inv)) return false;
   } else if (f.status && inv.status !== f.status) {
     return false;
   }
@@ -433,11 +450,14 @@ function InvoicesTab() {
   // Counts on the quick status pills follow the search and date filters but
   // ignore the status filter, so each pill shows what clicking it would give.
   const quickStatusInvoices = (invoices ?? []).filter((inv) => matchesInvoiceFilters(inv, { ...filters, status: '' }));
-  const quickStatuses = QUICK_INVOICE_STATUSES.map((s) => ({
-    value: s,
-    label: s.charAt(0).toUpperCase() + s.slice(1),
-    count: quickStatusInvoices.filter((inv) => inv.status === s).length,
-  }));
+  const quickStatuses = [
+    ...QUICK_INVOICE_STATUSES.map((s) => ({
+      value: s as string,
+      label: s.charAt(0).toUpperCase() + s.slice(1),
+      count: quickStatusInvoices.filter((inv) => inv.status === s).length,
+    })),
+    { value: 'very_overdue', label: 'Very Overdue', count: quickStatusInvoices.filter(isVeryOverdue).length },
+  ];
 
   const visibleInvoices = sortRows(
     (invoices ?? []).filter((inv) => matchesInvoiceFilters(inv, filters)),
@@ -562,6 +582,11 @@ function InvoicesTab() {
                   {isPartiallyPaid(inv) && (
                     <span className="badge badge-partially_paid" style={{ marginTop: 4 }}>
                       Partially Paid
+                    </span>
+                  )}
+                  {isVeryOverdue(inv) && (
+                    <span className="badge badge-very_overdue" style={{ marginTop: 4 }} title={remindersTitle(inv)}>
+                      Very Overdue
                     </span>
                   )}
                   {(inv.bookingChanges?.length ?? 0) > 0 && (
@@ -698,6 +723,11 @@ function InvoicesTab() {
                       )}
                     </span>
                     {isPartiallyPaid(inv) && <span className="badge badge-partially_paid">Partially Paid</span>}
+                    {isVeryOverdue(inv) && (
+                      <span className="badge badge-very_overdue" title={remindersTitle(inv)}>
+                        Very Overdue
+                      </span>
+                    )}
                     {(inv.bookingChanges?.length ?? 0) > 0 && (
                       <span className="badge badge-pending">Bookings changed</span>
                     )}

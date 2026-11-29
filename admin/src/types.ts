@@ -92,6 +92,8 @@ export interface Customer {
   regularDays?: string[];
   // Customer Defaults > Pricing Override (see utils/customerPricing.ts).
   pricingOverrides?: PricingOverride[];
+  // Customer Defaults > Overdue Reminders: true stops the automatic emails.
+  overdueRemindersOff?: boolean;
   portalActive?: boolean;
 }
 
@@ -262,6 +264,10 @@ export interface Invoice {
   bookingChanges?: InvoiceBookingChange[];
   bookingAdjustments?: number;
   lineCheckDismissed?: boolean;
+  // Automatic overdue reminders already sent (2, 4, 7, 10 days overdue).
+  overdueRemindersSent?: number[];
+  // Still unpaid past the 10-day reminder: shown as a "Very Overdue" badge.
+  veryOverdueAt?: string;
 }
 
 export interface InvoiceBookingChange {

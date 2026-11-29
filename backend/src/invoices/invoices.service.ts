@@ -26,6 +26,7 @@ import {
   trackingPixelHtml,
 } from '../common/tracking-pixel.util';
 import { CreditNote } from '../credit-notes/schemas/credit-note.schema';
+import { Customer } from '../customers/schemas/customer.schema';
 import { Payment } from '../payments/schemas/payment.schema';
 import { BusinessInfo } from '../settings/schemas/business-info.schema';
 import {
@@ -43,6 +44,12 @@ import {
   PdfBusinessInfo,
   PdfInvoice,
 } from './pdf/invoice-pdf.util';
+import {
+  dueReminderDay,
+  inReminderHours,
+  OVERDUE_REMINDER_DAYS,
+  VERY_OVERDUE_AFTER_DAYS,
+} from './overdue-reminders.util';
 
 // The latest due date that now counts as overdue: a full day before `now`.
 // An invoice is on time throughout its due date and only goes overdue (and
@@ -137,6 +144,8 @@ export class InvoicesService implements OnModuleInit {
     private readonly notificationService: NotificationService,
     @InjectModel(EmailTemplate.name)
     private readonly emailTemplateModel: Model<EmailTemplate>,
+    @InjectModel(Customer.name)
+    private readonly customerModel: Model<Customer>,
   ) {}
 
   // Seeds the payment_overdue email template once (never overwriting staff
@@ -254,8 +263,145 @@ export class InvoicesService implements OnModuleInit {
     }
   }
 
+  // Flags overdue invoices that are still unpaid past the last automatic
+  // reminder as Very Overdue (no email for this step), and clears the flag
+  // from any that have since been paid, cancelled or had their due date
+  // moved. Runs with markOverdue() on every list fetch and from
+  // runOverdueReminders() each hour. Staff get one bell notification for
+  // the newly flagged ones, under the same "invoice overdue" toggle.
+  async flagVeryOverdue(now: Date = new Date()): Promise<void> {
+    await this.invoiceModel
+      .updateMany(
+        { veryOverdueAt: { $exists: true }, status: { $ne: InvoiceStatus.OVERDUE } },
+        { $unset: { veryOverdueAt: 1 } },
+      )
+      .exec();
+    const overdue = await this.invoiceModel
+      .find({ status: InvoiceStatus.OVERDUE })
+      .select('dueDate veryOverdueAt invoiceNumber')
+      .exec();
+    const isVery = (inv: Invoice) =>
+      daysOverdue(inv.dueDate, now) > VERY_OVERDUE_AFTER_DAYS;
+    const flag = overdue.filter((inv) => !inv.veryOverdueAt && isVery(inv));
+    const unflag = overdue.filter((inv) => inv.veryOverdueAt && !isVery(inv));
+    if (unflag.length > 0) {
+      await this.invoiceModel
+        .updateMany(
+          { _id: { $in: unflag.map((inv) => inv._id) } },
+          { $unset: { veryOverdueAt: 1 } },
+        )
+        .exec();
+    }
+    if (flag.length === 0) return;
+    await this.invoiceModel
+      .updateMany(
+        { _id: { $in: flag.map((inv) => inv._id) } },
+        { $set: { veryOverdueAt: now } },
+      )
+      .exec();
+    await this.notificationService
+      .notifyInvoicesVeryOverdue(
+        flag.length,
+        flag.length === 1
+          ? { number: flag[0].invoiceNumber, id: String(flag[0]._id) }
+          : undefined,
+      )
+      .catch(() => {});
+  }
+
+  // Automatic overdue reminders: emails the payment_overdue template at 2,
+  // 4, 7 and 10 days overdue (see overdue-reminders.util.ts), in UK working
+  // hours, then leaves the invoice flagged Very Overdue with no more emails.
+  // Each reminder is claimed on the invoice (overdueRemindersSent) with one
+  // atomic update before it's sent, so two runs can never send it twice; a
+  // failed send isn't retried, it's recorded on the customer's Activity.
+  // Skips paid/cancelled invoices (they're no longer `overdue`), invoices
+  // with nothing left to pay, and customers with Overdue Reminders off.
+  @Cron('15 * * * *')
+  async runOverdueReminders(now: Date = new Date()): Promise<void> {
+    await this.markOverdue();
+    await this.flagVeryOverdue(now);
+    if (!inReminderHours(now)) return;
+
+    const candidates = await this.invoiceModel
+      .find({ status: InvoiceStatus.OVERDUE, veryOverdueAt: { $exists: false } })
+      .select('customer invoiceNumber dueDate total amountPaid overdueRemindersSent')
+      .exec();
+    const due = candidates
+      .map((inv) => ({
+        inv,
+        day: dueReminderDay(
+          daysOverdue(inv.dueDate, now),
+          inv.overdueRemindersSent ?? [],
+        ),
+      }))
+      .filter(
+        (c): c is { inv: (typeof candidates)[number]; day: number } =>
+          c.day !== null &&
+          Math.round((c.inv.total - (c.inv.amountPaid ?? 0)) * 100) > 0,
+      );
+    if (due.length === 0) return;
+
+    const optedOut = new Set(
+      (
+        await this.customerModel
+          .find({
+            _id: { $in: due.map((c) => c.inv.customer).filter(Boolean) },
+            overdueRemindersOff: true,
+          })
+          .select('_id')
+          .exec()
+      ).map((c) => String(c._id)),
+    );
+
+    for (const { inv, day } of due) {
+      if (!inv.customer || optedOut.has(String(inv.customer))) continue;
+      const claimed = await this.invoiceModel
+        .findOneAndUpdate(
+          {
+            _id: inv._id,
+            status: InvoiceStatus.OVERDUE,
+            overdueRemindersSent: { $ne: day },
+          },
+          {
+            // Earlier ones too, so a catch-up never sends them afterwards.
+            $addToSet: {
+              overdueRemindersSent: {
+                $each: OVERDUE_REMINDER_DAYS.filter((d) => d <= day),
+              },
+            },
+          },
+        )
+        .exec();
+      if (!claimed) continue;
+      const id = String(inv._id);
+      try {
+        await this.sendOverdueReminder(id, `Automatic reminder (${day} days)`);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        this.logger.warn(
+          `Automatic overdue reminder for ${inv.invoiceNumber} not sent: ${reason}`,
+        );
+        await this.auditLogService
+          .record(
+            inv.customer,
+            AuditEventType.INVOICE_UPDATED,
+            'Overdue reminder not sent',
+            `The ${day}-day automatic reminder for ${inv.invoiceNumber} could not be sent (${reason})`,
+            undefined,
+            'Automatic reminder',
+            undefined,
+            undefined,
+            id,
+          )
+          .catch(() => {});
+      }
+    }
+  }
+
   async findAll(customerId?: string): Promise<Invoice[]> {
     await this.markOverdue();
+    await this.flagVeryOverdue();
     const filter = customerId ? { customer: customerId } : {};
     return this.invoiceModel
       .find(filter)
@@ -912,6 +1058,7 @@ export class InvoicesService implements OnModuleInit {
     if (amountPaid >= invoice.total) {
       update.status = InvoiceStatus.PAID;
       update.paidAt = new Date();
+      update.$unset = { veryOverdueAt: 1 };
     }
     const updated = await this.invoiceModel
       .findByIdAndUpdate(id, update, { new: true })

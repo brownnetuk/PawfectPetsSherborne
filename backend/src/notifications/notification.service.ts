@@ -186,6 +186,25 @@ export class NotificationService {
     );
   }
 
+  // Invoices still unpaid past the last automatic overdue reminder (see
+  // InvoicesService.flagVeryOverdue()). Same toggle as notifyInvoicesOverdue.
+  async notifyInvoicesVeryOverdue(
+    count: number,
+    single?: { number: string; id: string },
+  ): Promise<void> {
+    if (count <= 0) return;
+    const s = await this.settings.get();
+    if (!s.invoicesOverdue) return;
+    await this.dispatch(
+      'Invoice very overdue',
+      single
+        ? `${single.number} is still unpaid after the last reminder`
+        : `${count} invoices are still unpaid after the last reminder`,
+      'invoicesOverdue',
+      single ? { kind: 'invoice', id: single.id } : { kind: 'invoices', id: 'overdue' },
+    );
+  }
+
   // A day's checklist is due in about an hour and still has unticked items.
   // `checklistReminders` defaults on, including for a settings document saved
   // before the toggle existed (hence `!== false`, not a truthy check).
