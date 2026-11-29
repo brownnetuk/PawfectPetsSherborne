@@ -133,6 +133,8 @@ interface PdfBookingCalendarElement extends PdfElementBase {
   title: string;
   month: string;
   days: number[];
+  // Drawn in its own shaded card (beside the Summary) with a heading.
+  card?: boolean;
 }
 export type PdfTemplateElement =
   | PdfTextElement
@@ -1688,27 +1690,47 @@ function calendarWeeks(month: string): (number | null)[][] {
   return weeks;
 }
 
+// Inside a card (beside the Summary): the card's padding and a Summary-style
+// heading (display font, yellow bar) above the grid.
+const CAL_CARD_PAD = 14;
+const CAL_CARD_HEAD_H = 40;
+
 function bookingCalendarHeight(el: PdfBookingCalendarElement): number {
-  return (
-    CAL_TITLE_H +
-    CAL_HEAD_H +
-    calendarWeeks(el.month).length * (CAL_CELL_H + CAL_GAP) +
-    4
-  );
+  const grid =
+    CAL_HEAD_H + calendarWeeks(el.month).length * (CAL_CELL_H + CAL_GAP);
+  return el.card
+    ? CAL_CARD_HEAD_H + grid + CAL_CARD_PAD - CAL_GAP
+    : CAL_TITLE_H + grid + 4;
 }
 
 function drawBookingCalendar(doc: jsPDF, el: PdfBookingCalendarElement): void {
-  setPdfFont(doc, 'body', 'bold');
-  doc.setFontSize(9);
-  doc.setTextColor(...hexToRgb(BLUE));
-  doc.text(el.title, el.x, el.y + 9);
-  const cellW = (el.width - CAL_GAP * 6) / 7;
-  const headY = el.y + CAL_TITLE_H;
+  let gx = el.x;
+  let gw = el.width;
+  let headY = el.y + CAL_TITLE_H;
+  if (el.card) {
+    doc.setFillColor(...hexToRgb(CREAM));
+    doc.roundedRect(el.x, el.y, el.width, bookingCalendarHeight(el), 9, 9, 'F');
+    gx = el.x + CAL_CARD_PAD;
+    gw = el.width - CAL_CARD_PAD * 2;
+    setPdfFont(doc, 'display', 'normal');
+    doc.setFontSize(12);
+    doc.setTextColor(...hexToRgb(BLUE));
+    doc.text(el.title, gx, el.y + 24);
+    doc.setFillColor(...hexToRgb(YELLOW));
+    doc.roundedRect(gx, el.y + 30, 24, 3, 1.5, 1.5, 'F');
+    headY = el.y + CAL_CARD_HEAD_H;
+  } else {
+    setPdfFont(doc, 'body', 'bold');
+    doc.setFontSize(9);
+    doc.setTextColor(...hexToRgb(BLUE));
+    doc.text(el.title, el.x, el.y + 9);
+  }
+  const cellW = (gw - CAL_GAP * 6) / 7;
   setPdfFont(doc, 'body', 'bold');
   doc.setFontSize(6.5);
   doc.setTextColor(...hexToRgb(MUTED));
   ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach((d, i) =>
-    doc.text(d, el.x + i * (cellW + CAL_GAP) + cellW / 2, headY + 7, {
+    doc.text(d, gx + i * (cellW + CAL_GAP) + cellW / 2, headY + 7, {
       align: 'center',
     }),
   );
@@ -1717,15 +1739,16 @@ function drawBookingCalendar(doc: jsPDF, el: PdfBookingCalendarElement): void {
     const cy = headY + CAL_HEAD_H + w * (CAL_CELL_H + CAL_GAP);
     week.forEach((day, i) => {
       if (day === null) return;
-      const cx = el.x + i * (cellW + CAL_GAP);
+      const cx = gx + i * (cellW + CAL_GAP);
       const on = booked.has(day);
       if (on) {
         doc.setFillColor(...hexToRgb(BLUE));
         doc.roundedRect(cx, cy, cellW, CAL_CELL_H, 3, 3, 'F');
       } else {
+        doc.setFillColor(255, 255, 255);
         doc.setDrawColor(...hexToRgb(BORDER));
         doc.setLineWidth(0.6);
-        doc.roundedRect(cx, cy, cellW, CAL_CELL_H, 3, 3, 'S');
+        doc.roundedRect(cx, cy, cellW, CAL_CELL_H, 3, 3, el.card ? 'FD' : 'S');
       }
       setPdfFont(doc, 'body', on ? 'bold' : 'normal');
       doc.setFontSize(7.5);
@@ -1738,8 +1761,9 @@ function drawBookingCalendar(doc: jsPDF, el: PdfBookingCalendarElement): void {
   doc.setTextColor(...hexToRgb(INK));
 }
 
-// Adds the month schedule under the notes (below the visit schedule, if one
-// was injected) for an invoice whose booking days are all in one month.
+// Adds the month schedule for an invoice whose booking days are all in one
+// month: in its own card under the Summary card, or -- on a template without
+// one -- under the notes (below the visit schedule, if one was injected).
 function injectBookingCalendar(
   template: PdfTemplateElement[],
   record: PdfInvoice,
@@ -1749,6 +1773,31 @@ function injectBookingCalendar(
   if (dates.length === 0) return template;
   const month = dates[0].slice(0, 7);
   if (!dates.every((d) => d.slice(0, 7) === month)) return template;
+  const calendar = {
+    id: 'booking-calendar',
+    type: 'bookingCalendar' as const,
+    // Smaller than drawn, like the visit schedule: the layout resolver's
+    // overflow pushes whatever is underneath down.
+    height: 12,
+    title: `Your ${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} bookings`,
+    month,
+    days: dates.map((d) => Number(d.slice(8, 10))),
+  };
+  const summary = template.find(
+    (el) => el.id === 'summary-card' && el.type === 'rect',
+  );
+  if (summary) {
+    return [
+      ...template,
+      {
+        ...calendar,
+        x: summary.x,
+        y: summary.y + summary.height + 10,
+        width: summary.width,
+        card: true,
+      },
+    ];
+  }
   const texts = template
     .filter(
       (el): el is Extract<PdfTemplateElement, { type: 'text' }> =>
@@ -1764,18 +1813,6 @@ function injectBookingCalendar(
     : anchor.y + anchor.height + 8;
   return [
     ...template,
-    {
-      id: 'booking-calendar',
-      type: 'bookingCalendar',
-      x: anchor.x,
-      y: top,
-      width: Math.min(anchor.width, 200),
-      // Smaller than drawn, like the visit schedule: the layout resolver's
-      // overflow pushes whatever is underneath down.
-      height: 12,
-      title: `Your ${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} bookings`,
-      month,
-      days: dates.map((d) => Number(d.slice(8, 10))),
-    },
+    { ...calendar, x: anchor.x, y: top, width: Math.min(anchor.width, 200) },
   ];
 }
