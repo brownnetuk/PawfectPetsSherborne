@@ -285,7 +285,19 @@ export interface InvoiceBookingsOverview {
   lines: { index: number; kind: 'booking' | 'travel' | 'manual'; bookings: string[] }[];
   check: {
     status: 'ok' | 'mismatch' | 'custom' | 'none';
-    problems: { description: string; onLines: number; booked: number }[];
+    problems: {
+      description: string;
+      onLines: number;
+      booked: number;
+      // What's charged against what's linked, in a sentence.
+      summary?: string;
+      // The linked bookings behind the count.
+      linked?: string | null;
+      // Same-product bookings nearby that aren't linked here.
+      notes?: string[];
+    }[];
+    // Patterns across lines, e.g. a booking changed after invoicing.
+    hints?: string[];
     show: boolean;
     canRebuild: boolean;
   };

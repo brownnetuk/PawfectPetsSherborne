@@ -21,7 +21,9 @@ import {
   bookingDates,
   checkLines,
   differenceLines,
+  explainProblems,
   LineCheck,
+  NearbyRow,
   lineKind,
   linesTotal,
   PlanLine,
@@ -516,8 +518,31 @@ export class InvoiceBookingsService {
     const invoice = await this.loadInvoice(id);
     if (UNSENT.includes(invoice.status)) await this.refreshDetails(id);
     const fresh = await this.loadInvoice(id);
-    const ctx = await this.context(fresh);
     const lines = plainLines(fresh);
+    // The customer's other bookings in the same month(s) as this invoice's,
+    // to point at the ones a mismatched line may be charging for.
+    const linkedDates = (
+      await this.dayBookingModel
+        .find({ invoice: fresh._id, placeholder: { $ne: true } })
+        .select('date')
+        .exec()
+    )
+      .map((b) => ymd(b.date))
+      .sort();
+    const firstDay = linkedDates[0] ?? ymd(fresh.issueDate);
+    const lastDay = linkedDates[linkedDates.length - 1] ?? firstDay;
+    const [fy, fm] = firstDay.split('-').map(Number);
+    const [ly, lm] = lastDay.split('-').map(Number);
+    const others = await this.dayBookingModel
+      .find({
+        customer: fresh.customer,
+        invoice: { $ne: fresh._id },
+        placeholder: { $ne: true },
+        date: { $gte: new Date(fy, fm - 1, 1), $lt: new Date(ly, lm, 1) },
+      })
+      .sort({ date: 1 })
+      .exec();
+    const ctx = await this.context(fresh, others);
     const check: LineCheck = checkLines(lines, ctx.rows, ctx.travel);
     const bookedNames = new Set(ctx.rows.map((r) => r.productName));
     const changes = fresh.bookingChanges ?? [];
@@ -635,6 +660,7 @@ export class InvoiceBookingsService {
       }),
       check: {
         ...check,
+        ...(await this.explain(check, ctx, others)),
         // Hidden once dismissed, or once a sent invoice's changes were dealt
         // with another way (its lines then knowingly differ).
         show:
@@ -647,6 +673,40 @@ export class InvoiceBookingsService {
       changes,
       preview,
     };
+  }
+
+  private async explain(check: LineCheck, ctx: Context, others: DayBooking[]) {
+    if (check.status !== 'mismatch') return { hints: [] as string[] };
+    const otherInvoiceIds = [
+      ...new Set(
+        others
+          .map((b) => b.invoice)
+          .filter(Boolean)
+          .map(String),
+      ),
+    ];
+    const numbers = new Map(
+      (
+        await this.invoiceModel
+          .find({
+            _id: { $in: otherInvoiceIds },
+            status: { $ne: InvoiceStatus.CANCELLED },
+          })
+          .select('invoiceNumber')
+          .exec()
+      ).map((i) => [String(i._id), i.invoiceNumber]),
+    );
+    const nearby: NearbyRow[] = [];
+    for (const b of others) {
+      const row = ctx.toRow(b);
+      if (!row) continue;
+      if (!b.invoice) nearby.push(row);
+      else if (numbers.has(String(b.invoice)))
+        nearby.push({ ...row, invoiceNumber: numbers.get(String(b.invoice)) });
+      // On a cancelled invoice: treated as not on one.
+      else nearby.push(row);
+    }
+    return explainProblems(check.problems, ctx.rows, nearby, ctx.travel);
   }
 
   // Ticks and unticks on the invoice's bookings. Draft/Scheduled: the lines
