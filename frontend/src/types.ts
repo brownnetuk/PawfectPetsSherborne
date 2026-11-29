@@ -491,6 +491,8 @@ export interface PdfBookingCalendarElement extends PdfElementBase {
   title: string;
   month: string;
   days: number[];
+  // Drawn in its own shaded card (beside the Summary) with a heading.
+  card?: boolean;
 }
 
 export type PdfTemplateElement =
