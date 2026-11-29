@@ -9,7 +9,7 @@ Each app carries its own version number, and the user-facing apps are bumped wit
 | Admin dashboard | `admin/package.json` | `version` | Top bar, e.g. `v1.0.199` | 1.0.199 |
 | Customer portal | `portal/package.json` | `version` | Page footer and sign-in page | 1.0.3 |
 | Staff app | `mobile/pubspec.yaml` | `version` | App Store Connect / TestFlight | 1.0.133 |
-| Customer app | `mobile-portal/pubspec.yaml` | `version` (`name+build`) | App Store Connect / TestFlight | 1.1.6+25 |
+| Customer app | `mobile-portal/pubspec.yaml` | `version` (`name+build`) | App Store Connect / TestFlight | 1.1.7+26 |
 | Backend | `backend/package.json` | `version` | Not shown; not bumped | 0.0.1 |
 | Public intake site | `frontend/package.json` | `version` | Not shown; not bumped | 0.0.0 |
 

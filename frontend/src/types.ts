@@ -329,10 +329,15 @@ export interface DocLineItem {
   quantity: number;
   unitPrice: number;
   discountPercent?: number;
+  // The small print under the line: which bookings it covers.
+  details?: string;
 }
 
 export interface InvoiceRecord {
   _id: string;
+  // Every day with a booking on the invoice (YYYY-MM-DD), for the PDF's month
+  // schedule.
+  bookingDates?: string[];
   customer: DocCustomerRef | string;
   invoiceNumber: string;
   lineItems: DocLineItem[];
@@ -480,6 +485,14 @@ export interface PdfVisitTableElement extends PdfElementBase {
   rows: [string, string][];
 }
 
+// Render-time only, like visitTable: the month of an invoice's bookings.
+export interface PdfBookingCalendarElement extends PdfElementBase {
+  type: 'bookingCalendar';
+  title: string;
+  month: string;
+  days: number[];
+}
+
 export type PdfTemplateElement =
   | PdfTextElement
   | PdfImageElement
@@ -487,7 +500,8 @@ export type PdfTemplateElement =
   | PdfRectElement
   | PdfQrElement
   | PdfItemTableElement
-  | PdfVisitTableElement;
+  | PdfVisitTableElement
+  | PdfBookingCalendarElement;
 
 // --- Public pre-boarding questionnaire (`/pre-boarding/:id`) -- scores and
 // auto-fail flags are never sent to the browser.

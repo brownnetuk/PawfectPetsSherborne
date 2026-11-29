@@ -16,6 +16,12 @@ import {
 } from '../settings/schemas/email-template.schema';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { SettingsModule } from '../settings/settings.module';
+import { Animal, AnimalSchema } from '../animals/schemas/animal.schema';
+import { Customer, CustomerSchema } from '../customers/schemas/customer.schema';
+import { DayBooking, DayBookingSchema } from '../day-bookings/schemas/day-booking.schema';
+import { Product, ProductSchema } from '../products/schemas/product.schema';
+import { VisitMapping, VisitMappingSchema } from '../settings/schemas/visit-mapping.schema';
+import { InvoiceBookingsService } from './invoice-bookings.service';
 import { InvoicesController } from './invoices.controller';
 import { InvoicesService } from './invoices.service';
 import { Invoice, InvoiceSchema } from './schemas/invoice.schema';
@@ -32,13 +38,20 @@ import { Invoice, InvoiceSchema } from './schemas/invoice.schema';
       { name: CreditNote.name, schema: CreditNoteSchema },
       // For seeding the payment_overdue template in onModuleInit().
       { name: EmailTemplate.name, schema: EmailTemplateSchema },
+      // Read-only (bar DayBooking.invoice), for InvoiceBookingsService: the
+      // bookings linked to an invoice and what their lines should be.
+      { name: DayBooking.name, schema: DayBookingSchema },
+      { name: Customer.name, schema: CustomerSchema },
+      { name: Product.name, schema: ProductSchema },
+      { name: VisitMapping.name, schema: VisitMappingSchema },
+      { name: Animal.name, schema: AnimalSchema },
     ]),
     SettingsModule,
     AuditLogModule,
     NotificationsModule,
   ],
   controllers: [InvoicesController],
-  providers: [InvoicesService],
-  exports: [InvoicesService, MongooseModule],
+  providers: [InvoicesService, InvoiceBookingsService],
+  exports: [InvoicesService, InvoiceBookingsService, MongooseModule],
 })
 export class InvoicesModule {}

@@ -149,11 +149,23 @@ export default function BookingInvoicePrompt({
         // Re-read it so lines added since the list loaded aren't lost.
         const current = await api.getInvoice(existingInvoice._id);
         const currentDue = dateKey(new Date(current.dueDate));
-        invoice = await api.updateInvoice(current._id, {
-          lineItems: mergeLineItems(current.lineItems, lineItems),
-          // Still due on the last date it covers, if the new booking runs later.
-          ...(last > currentDue ? { dueDate: last } : {}),
+        const unsent = current.status === 'draft' || current.status === 'scheduled';
+        // A Draft or Scheduled invoice's lines follow its bookings, so the
+        // server adds them when they're linked below; a sent one gets them
+        // merged in here.
+        invoice =
+          !unsent || last > currentDue
+            ? await api.updateInvoice(current._id, {
+                ...(unsent ? {} : { lineItems: mergeLineItems(current.lineItems, lineItems) }),
+                // Still due on the last date it covers, if the new booking runs later.
+                ...(last > currentDue ? { dueDate: last } : {}),
+              })
+            : current;
+        await api.setInvoiceBookings(invoice._id, {
+          link: billable.map((b) => b._id),
+          lines: unsent ? 'follow' : 'keep',
         });
+        invoice = await api.getInvoice(invoice._id);
       } else {
         const terms = await api.listInvoiceTerms();
         const defaultTerm = terms.find((t) => t.isDefault);
@@ -169,8 +181,8 @@ export default function BookingInvoicePrompt({
           subject: first === last ? `Booking for ${formatDay(first)}` : `Booking ${formatDay(first)} – ${formatDay(last)}`,
         });
       }
-      for (const b of billable) {
-        await api.updateDayBooking(b._id, { invoice: invoice._id });
+      if (!existingInvoice) {
+        await api.setInvoiceBookings(invoice._id, { link: billable.map((b) => b._id), lines: 'keep' });
       }
       onCreated(invoice, !!existingInvoice);
     } catch (err) {

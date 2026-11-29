@@ -442,11 +442,16 @@ class LineItem {
   final double unitPrice;
   final double discountPercent;
 
+  /// The small print under the line: which bookings it covers, e.g.
+  /// "Biscuit · 8 walks: Tue 3, Thu 5 … Nov".
+  final String? details;
+
   LineItem({
     required this.description,
     required this.quantity,
     required this.unitPrice,
     this.discountPercent = 0,
+    this.details,
   });
 
   double get lineTotal => quantity * unitPrice * (1 - discountPercent / 100);
@@ -456,6 +461,7 @@ class LineItem {
         quantity: (json['quantity'] as num?)?.toDouble() ?? 0,
         unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? 0,
         discountPercent: (json['discountPercent'] as num?)?.toDouble() ?? 0,
+        details: json['details'] as String?,
       );
 }
 

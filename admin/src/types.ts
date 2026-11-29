@@ -226,6 +226,9 @@ export interface LineItem {
   quantity: number;
   unitPrice: number;
   discountPercent?: number;
+  // The small print under the line: which bookings it covers. Set by the
+  // server from the bookings linked to the invoice.
+  details?: string;
 }
 
 export interface Invoice {
@@ -252,6 +255,43 @@ export interface Invoice {
   visitPlan?: QuoteVisitPlan | null;
   dayCarePlan?: QuoteDayCarePlan | null;
   boardingPlan?: QuoteBoardingPlan | null;
+  // Every day with a booking on the invoice (YYYY-MM-DD), for the PDF's month
+  // schedule.
+  bookingDates?: string[];
+  // Booking changes since the invoice went to the customer.
+  bookingChanges?: InvoiceBookingChange[];
+  bookingAdjustments?: number;
+  lineCheckDismissed?: boolean;
+}
+
+export interface InvoiceBookingChange {
+  kind: 'added' | 'removed' | 'changed' | 'moved';
+  booking?: string;
+  date: string;
+  fromDate?: string;
+  animals?: string;
+  fromProduct?: string;
+  toProduct?: string;
+  fromQuantity?: number;
+  toQuantity?: number;
+  amount: number;
+  at: string;
+}
+
+// GET /invoices/:id/bookings.
+export interface InvoiceBookingsOverview {
+  invoice: Invoice;
+  bookings: DayBooking[];
+  lines: { index: number; kind: 'booking' | 'travel' | 'manual'; bookings: string[] }[];
+  check: {
+    status: 'ok' | 'mismatch' | 'custom' | 'none';
+    problems: { description: string; onLines: number; booked: number }[];
+    show: boolean;
+    canRebuild: boolean;
+  };
+  suggestions: DayBooking[];
+  changes: InvoiceBookingChange[];
+  preview: { lineItems: LineItem[]; total: number; difference: number } | null;
 }
 
 export interface InvoiceTerm {
@@ -814,6 +854,16 @@ export interface PdfVisitTableElement extends PdfElementBase {
   rows: [string, string][];
 }
 
+// Render-time only, like visitTable: the month of an invoice's bookings with
+// the booked days filled in (see injectBookingCalendar in pdf/invoicePdf.ts).
+export interface PdfBookingCalendarElement extends PdfElementBase {
+  type: 'bookingCalendar';
+  title: string;
+  // YYYY-MM.
+  month: string;
+  days: number[];
+}
+
 export type PdfTemplateElement =
   | PdfTextElement
   | PdfImageElement
@@ -821,7 +871,8 @@ export type PdfTemplateElement =
   | PdfRectElement
   | PdfQrElement
   | PdfItemTableElement
-  | PdfVisitTableElement;
+  | PdfVisitTableElement
+  | PdfBookingCalendarElement;
 
 export type PdfElementType = PdfTemplateElement['type'];
 

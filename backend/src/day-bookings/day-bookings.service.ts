@@ -5,15 +5,13 @@ import { Model } from 'mongoose';
 import { Animal } from '../animals/schemas/animal.schema';
 import { ChecklistsService } from '../checklists/checklists.service';
 import { Customer } from '../customers/schemas/customer.schema';
-import { InvoicesService } from '../invoices/invoices.service';
-import { Invoice, InvoiceStatus } from '../invoices/schemas/invoice.schema';
+import { BookingChange, InvoiceBookingsService } from '../invoices/invoice-bookings.service';
+import { Invoice } from '../invoices/schemas/invoice.schema';
 import { Product } from '../products/schemas/product.schema';
 import { VisitMapping } from '../settings/schemas/visit-mapping.schema';
 import { CreateDayBookingDto } from './dto/create-day-booking.dto';
 import { UpdateDayBookingDto } from './dto/update-day-booking.dto';
-import { BookedSide, syncBookedLines, SyncLine, TravelContext } from './invoice-line-sync.util';
 import { DayBooking } from './schemas/day-booking.schema';
-import { overridePrice } from '../customers/pricing-override.util';
 
 export interface DayCareStayPlan {
   animals: string[];
@@ -34,7 +32,7 @@ export interface BoardingStayPlan {
 
 // One booking's change, as replayed onto its invoice's lines: what it was
 // before (null when it's being added) and after (null when it's deleted).
-type InvoiceLineBooking = Pick<DayBooking, 'product' | 'quantity' | 'placeholder' | 'boardingStay'>;
+type InvoiceLineBooking = DayBooking;
 interface InvoiceLineChange {
   from: InvoiceLineBooking | null;
   to: InvoiceLineBooking | null;
@@ -102,99 +100,16 @@ export class DayBookingsService {
     @InjectModel(Product.name) private readonly productModel: Model<Product>,
     @InjectModel(Customer.name) private readonly customerModel: Model<Customer>,
     @InjectModel(Invoice.name) private readonly invoiceModel: Model<Invoice>,
-    private readonly invoices: InvoicesService,
+    private readonly invoiceBookings: InvoiceBookingsService,
   ) {}
 
-  // Replays changes to bookings on an invoice (a 30 minute walk made 60
-  // minutes, a quantity change, a booking deleted, or a stay rebooked and
-  // re-attached -- see attachToInvoice) onto its lines -- but only while the
-  // invoice is still Draft or Scheduled. Once it's been sent the customer has
-  // it, so it's left for staff to amend. Travel rows aren't synced
-  // themselves: the travel line is recounted from the Visits/Walks around it
-  // (see syncBookedLines). A change whose old product has no line to come off
-  // is skipped. All the changes land in one invoice update. Best-effort, like
-  // the checklist auto-assign -- the booking change itself has already saved.
+  // A change to bookings on an invoice: its lines follow while it's Draft or
+  // Scheduled, and a sent one records the change for staff (see
+  // InvoiceBookingsService). Best-effort -- the booking change itself has
+  // already saved.
   private async syncInvoiceLines(invoiceId: unknown, changes: InvoiceLineChange[]): Promise<void> {
-    try {
-      if (!invoiceId || changes.length === 0) return;
-      const invoice = await this.invoiceModel.findById(invoiceId).exec();
-      if (!invoice || ![InvoiceStatus.DRAFT, InvoiceStatus.SCHEDULED].includes(invoice.status)) return;
-
-      const idOf = (product: unknown) => String((product as { _id?: unknown })?._id ?? product);
-      const customer = await this.customerModel
-        .findById(invoice.customer)
-        .select('travelChargeable travelChargeableWalks travelProduct pricingOverrides')
-        .exec();
-      const visitTravel = !!customer?.travelChargeable;
-      const walkTravel = !!customer?.travelChargeableWalks;
-      const travelId = (visitTravel || walkTravel) && customer?.travelProduct ? String(customer.travelProduct) : null;
-
-      const mapping = await this.visitMappingModel.findOne().exec();
-      const ids = (keys: string[]) =>
-        new Set(keys.map((k) => (mapping as unknown as Record<string, unknown>)?.[k]).filter(Boolean).map(String));
-      const slots = (visits: 'one' | 'two') =>
-        ['', '30Min', '40Min'].flatMap((d) =>
-          ['Weekday', 'Weekend', 'BankHoliday'].map((t) => `${visits}Visit${d}${t}Product`),
-        );
-      const oneVisit = ids(slots('one'));
-      const twoVisit = ids(slots('two'));
-      const noTravel = ids([
-        'dayCareHalfDayProduct',
-        'dayCareFullDayProduct',
-        'dayCareSecondDogHalfDayProduct',
-        'dayCareSecondDogFullDayProduct',
-        'boardingPerDayProduct',
-        'boardingSecondDogPerDayProduct',
-        'boardingHalfDayProduct',
-        'boardingSecondDogHalfDayProduct',
-      ]);
-
-      const changedIds = changes.flatMap((c) => [c.from, c.to]).filter((b) => !!b).map((b) => idOf(b.product));
-      const productIds = [...changedIds, travelId].filter((id): id is string => !!id);
-      const products = await this.productModel.find({ _id: { $in: productIds } }).select('name price').exec();
-      // The customer's Pricing Overrides apply to any line added here.
-      const byId = new Map(
-        products.map((p) => [
-          String(p._id),
-          { name: p.name, price: overridePrice(customer?.pricingOverrides, p._id, p.price) },
-        ]),
-      );
-      const travelProduct = travelId ? byId.get(travelId) : undefined;
-      const travel: TravelContext | null = travelProduct
-        ? { product: travelProduct, visits: visitTravel, walks: walkTravel }
-        : null;
-
-      const side = (booking: InvoiceLineChange['from']): BookedSide | null | undefined => {
-        if (!booking) return null;
-        const pid = idOf(booking.product);
-        const product = byId.get(pid);
-        if (!product) return undefined;
-        const visitCount =
-          oneVisit.has(pid) ? 1 : twoVisit.has(pid) ? 2 : noTravel.has(pid) || booking.boardingStay ? 0 : null;
-        return { product, quantity: booking.quantity, visitCount };
-      };
-
-      let lines: SyncLine[] = invoice.lineItems.map((l) => ({
-        description: l.description,
-        quantity: l.quantity,
-        unitPrice: l.unitPrice,
-        discountPercent: l.discountPercent,
-      }));
-      let changed = false;
-      for (const change of changes) {
-        if ([change.from, change.to].some((b) => b && (b.placeholder || idOf(b.product) === travelId))) continue;
-        const from = side(change.from);
-        const to = side(change.to);
-        if (from === undefined || to === undefined || (!from && !to)) continue;
-        const next = syncBookedLines(lines, from, to, travel);
-        if (!next) continue;
-        lines = next;
-        changed = true;
-      }
-      if (changed) await this.invoices.update(String(invoice._id), { lineItems: lines }, 'System');
-    } catch (err) {
-      console.error('Invoice line sync failed for day bookings (invoice left as it was):', err);
-    }
+    if (!invoiceId || changes.length === 0) return;
+    await this.invoiceBookings.bookingsChanged(invoiceId, changes as BookingChange[]);
   }
 
   // Boarding vs Day Care, purely from which VisitMapping product slot a
@@ -381,6 +296,7 @@ export class DayBookingsService {
       await this.autoAssignChecklists(created);
       bookings.push(await created.populate('product', 'name price'));
     }
+    if (invoiceId) await this.invoiceBookings.refreshDetails(invoiceId);
     return { stayId, bookings };
   }
 
@@ -443,6 +359,7 @@ export class DayBookingsService {
         bookings.push(await created.populate('product', 'name price'));
       }
     }
+    if (invoiceId) await this.invoiceBookings.refreshDetails(invoiceId);
     return { stayId, bookings };
   }
 
@@ -528,14 +445,18 @@ export class DayBookingsService {
     // A moved date or changed drop-off/collection time can mean a day (or
     // half of one) that now needs its checklist.
     await this.autoAssignChecklists(dayBooking);
-    // A product/quantity change on a booking that's already on an unsent
-    // invoice. Not when the patch is what links it to an invoice (Generate
-    // Invoice does that after building the lines from the booking).
-    if (
+    // A change to a booking that's on an invoice: a different product or
+    // quantity, or another day (the invoice lists the days). Not when the
+    // patch is what links or unlinks it -- Generate Invoices builds the lines
+    // itself, then links -- which only refreshes the invoices' small print.
+    if (dto.invoice !== undefined) {
+      const ids = [before?.invoice, dto.invoice].filter(Boolean).map(String);
+      for (const invoiceId of new Set(ids)) await this.invoiceBookings.refreshDetails(invoiceId);
+    } else if (
       before?.invoice &&
-      dto.invoice === undefined &&
       ((dto.product !== undefined && dto.product !== String(before.product)) ||
-        (dto.quantity !== undefined && dto.quantity !== before.quantity))
+        (dto.quantity !== undefined && dto.quantity !== before.quantity) ||
+        (dto.date !== undefined && toDayStart(dto.date).getTime() !== new Date(before.date).getTime()))
     ) {
       await this.syncInvoiceLines(before.invoice, [{ from: before, to: dayBooking }]);
     }
@@ -570,6 +491,7 @@ export class DayBookingsService {
   // exists.
   async attachInvoiceToStay(stayId: string, invoiceId: string): Promise<void> {
     await this.dayBookingModel.updateMany({ stayId, placeholder: { $ne: true } }, { invoice: invoiceId }).exec();
+    await this.invoiceBookings.refreshDetails(invoiceId);
   }
 
   // Deletes a whole boarding stay in one go -- used when editing a stay

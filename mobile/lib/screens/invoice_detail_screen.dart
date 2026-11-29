@@ -272,11 +272,49 @@ class _InvoiceDetailScreenState extends State<InvoiceDetailScreen> {
     if (_invoice == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    return ZoomablePdf(
+    final pdf = ZoomablePdf(
       // Re-fetch/re-render when the invoice changes (e.g. after a payment/send).
-      key: ValueKey('${_invoice!.status}-${_invoice!.amountPaid}'),
+      key: ValueKey('${_invoice!.status}-${_invoice!.amountPaid}-${_invoice!.total}'),
       load: () => context.read<Repository>().getInvoicePdf(widget.invoiceId),
     );
+    if (_invoice!.bookingChanges.isEmpty) return pdf;
+    return Column(
+      children: [
+        BookingChangesBanner(
+          changes: _invoice!.bookingChanges,
+          enabled: !_busy,
+          onUpdate: () => _resolveChanges('update'),
+          onBillDifference: () => _resolveChanges('difference'),
+          onDismiss: () => _resolveChanges('dismiss'),
+        ),
+        Expanded(child: pdf),
+      ],
+    );
+  }
+
+  // A sent invoice whose bookings changed (see BookingChangesBanner).
+  Future<void> _resolveChanges(String action) async {
+    final invoice = _invoice!;
+    final repo = context.read<Repository>();
+    setState(() => _busy = true);
+    try {
+      final result = await repo.resolveInvoiceBookingChanges(invoice.id, action);
+      if (action == 'update') {
+        await _load();
+        if (mounted) setState(() => _busy = false);
+        // Corrected from the bookings: offer to email it again.
+        await _sendEmail();
+        return;
+      }
+      if (action == 'difference' && result.created != null) {
+        _snack('${result.created!.invoiceNumber} created as a draft for £${result.created!.total.toStringAsFixed(2)}');
+      }
+      await _load();
+    } catch (e) {
+      _snack(e is ApiException ? e.message : 'Failed to update the invoice');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Widget _buildActions() {
@@ -442,6 +480,97 @@ class InvoiceActionBar extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown above a sent invoice whose bookings changed after it went out: what
+/// changed, the rough difference, and what to do about it. The invoice itself
+/// stays as sent until one of these is picked.
+class BookingChangesBanner extends StatelessWidget {
+  const BookingChangesBanner({
+    super.key,
+    required this.changes,
+    required this.enabled,
+    required this.onUpdate,
+    required this.onBillDifference,
+    required this.onDismiss,
+  });
+
+  final List<InvoiceBookingChange> changes;
+  final bool enabled;
+  final VoidCallback onUpdate;
+  final VoidCallback onBillDifference;
+  final VoidCallback onDismiss;
+
+  static String _day(String ymd) {
+    final d = DateTime.tryParse(ymd);
+    return d == null ? ymd : DateFormat('EEE d MMM').format(d);
+  }
+
+  static String _describe(InvoiceBookingChange c) {
+    final who = (c.animals ?? '').isEmpty ? '' : ' · ${c.animals}';
+    switch (c.kind) {
+      case 'moved':
+        return '${c.toProduct ?? c.fromProduct ?? 'Booking'} moved ${_day(c.fromDate ?? c.date)} → ${_day(c.date)}$who';
+      case 'changed':
+        return '${_day(c.date)} · ${c.fromProduct} → ${c.toProduct}$who';
+      case 'removed':
+        return 'Removed: ${_day(c.date)} · ${c.fromProduct}$who';
+      default:
+        return 'Added: ${_day(c.date)} · ${c.toProduct}$who';
+    }
+  }
+
+  static String _money(double n) => '${n < 0 ? '−' : '+'}£${n.abs().toStringAsFixed(2)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final difference = changes.fold<double>(0, (sum, c) => sum + c.amount);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDF9C4),
+        border: Border.all(color: const Color(0xFFE7DC6A)),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${changes.length} booking change${changes.length == 1 ? '' : 's'} since this was sent',
+            style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF4D3E00)),
+          ),
+          const SizedBox(height: 4),
+          ...changes.take(4).map(
+                (c) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(_describe(c), style: const TextStyle(fontSize: 13))),
+                      if (c.amount != 0)
+                        Text(_money(c.amount), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+              ),
+          if (changes.length > 4)
+            Text('…and ${changes.length - 4} more', style: const TextStyle(fontSize: 13)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              FilledButton(onPressed: enabled ? onUpdate : null, child: const Text('Update & resend')),
+              if (difference > 0)
+                OutlinedButton(onPressed: enabled ? onBillDifference : null, child: const Text('Bill the difference')),
+              TextButton(onPressed: enabled ? onDismiss : null, child: const Text('Dismiss')),
+            ],
+          ),
         ],
       ),
     );

@@ -35,6 +35,11 @@ export class LineItemDto {
   @Min(0)
   @Max(100)
   discountPercent?: number;
+
+  // Which bookings the line covers -- see the Invoice schema's LineItem.
+  @IsOptional()
+  @IsString()
+  details?: string;
 }
 
 export class CreateInvoiceDto {

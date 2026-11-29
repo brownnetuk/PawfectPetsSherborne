@@ -162,7 +162,7 @@ export function Invoices() {
           ['Mark as Sent', 'For an invoice given another way. Nothing is emailed.'],
           ['Request Deposit', 'Emails a deposit request for the percentage in Settings › Business Info.'],
           ['Payments', 'Record money against it (next section).'],
-          ['Link to Calendar Item', 'Tag calendar bookings to this invoice, optionally adding their lines.'],
+          ['Tick Bookings', 'Tag calendar bookings to this invoice. A Draft or Scheduled invoice\'s lines follow; a sent one is flagged with the change.'],
           ['Overdue Payment', 'Sends a reminder for an unpaid invoice past its due date.'],
           ['Activity', 'Created, sent, read, payments, reminders and schedule changes.'],
         ]}

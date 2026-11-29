@@ -35,11 +35,16 @@ class InvoiceLineItem {
   final double unitPrice;
   final double discountPercent;
 
+  /// The small print under the line: which bookings it covers, e.g.
+  /// "Biscuit · 8 walks: Tue 3, Thu 5 … Nov". Set by the server.
+  final String? details;
+
   InvoiceLineItem({
     required this.description,
     required this.quantity,
     required this.unitPrice,
     this.discountPercent = 0,
+    this.details,
   });
 
   /// The line's value after its discount, e.g. 2 × £10 less 10% = £18.
@@ -50,6 +55,7 @@ class InvoiceLineItem {
         quantity: (json['quantity'] as num?)?.toDouble() ?? 0,
         unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? 0,
         discountPercent: (json['discountPercent'] as num?)?.toDouble() ?? 0,
+        details: json['details'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -57,7 +63,46 @@ class InvoiceLineItem {
         'quantity': quantity,
         'unitPrice': unitPrice,
         if (discountPercent > 0) 'discountPercent': discountPercent,
+        if (details != null && details!.isNotEmpty) 'details': details,
       };
+}
+
+/// A change to a booking on an invoice after it went to the customer (the
+/// invoice stays as sent until staff deal with it -- Update & resend, Bill
+/// the difference or Dismiss).
+class InvoiceBookingChange {
+  /// added, removed, changed or moved.
+  final String kind;
+
+  /// YYYY-MM-DD: the booking's day (before, for one removed).
+  final String date;
+  final String? fromDate;
+  final String? animals;
+  final String? fromProduct;
+  final String? toProduct;
+
+  /// Rough money effect at the invoice's prices, travel included.
+  final double amount;
+
+  InvoiceBookingChange({
+    required this.kind,
+    required this.date,
+    this.fromDate,
+    this.animals,
+    this.fromProduct,
+    this.toProduct,
+    this.amount = 0,
+  });
+
+  factory InvoiceBookingChange.fromJson(Map<String, dynamic> json) => InvoiceBookingChange(
+        kind: json['kind'] as String? ?? 'changed',
+        date: json['date'] as String? ?? '',
+        fromDate: json['fromDate'] as String?,
+        animals: json['animals'] as String?,
+        fromProduct: json['fromProduct'] as String?,
+        toProduct: json['toProduct'] as String?,
+        amount: (json['amount'] as num?)?.toDouble() ?? 0,
+      );
 }
 
 class Invoice {
@@ -78,6 +123,9 @@ class Invoice {
   /// (local time). Cleared once sent or the schedule is cancelled.
   final DateTime? scheduledSendAt;
 
+  /// Booking changes since the invoice was sent; empty when there are none.
+  final List<InvoiceBookingChange> bookingChanges;
+
   Invoice({
     required this.id,
     required this.customer,
@@ -92,6 +140,7 @@ class Invoice {
     required this.issueDate,
     required this.dueDate,
     this.scheduledSendAt,
+    this.bookingChanges = const [],
   });
 
   /// Only drafts can be scheduled, and a scheduled one moved -- the backend's
@@ -134,5 +183,8 @@ class Invoice {
         scheduledSendAt: json['scheduledSendAt'] == null
             ? null
             : DateTime.parse(json['scheduledSendAt'] as String).toLocal(),
+        bookingChanges: (json['bookingChanges'] as List<dynamic>? ?? [])
+            .map((e) => InvoiceBookingChange.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }

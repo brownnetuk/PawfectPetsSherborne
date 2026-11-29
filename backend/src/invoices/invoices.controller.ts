@@ -20,10 +20,15 @@ import { InvoicesService } from './invoices.service';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
 import { UpdateInvoiceDto } from './dto/update-invoice.dto';
 import { ScheduleSendDto } from './dto/schedule-send.dto';
+import { ResolveBookingChangesDto, SetInvoiceBookingsDto } from './dto/invoice-bookings.dto';
+import { InvoiceBookingsService } from './invoice-bookings.service';
 
 @Controller('invoices')
 export class InvoicesController {
-  constructor(private readonly invoicesService: InvoicesService) {}
+  constructor(
+    private readonly invoicesService: InvoicesService,
+    private readonly invoiceBookings: InvoiceBookingsService,
+  ) {}
 
   @Post()
   create(@Body() dto: CreateInvoiceDto, @CurrentUser() user: CurrentUserShape) {
@@ -58,14 +63,55 @@ export class InvoicesController {
   }
 
   @Patch(':id')
-  update(
+  async update(
     @Param('id') id: string,
     @Body() dto: UpdateInvoiceDto,
     @CurrentUser() user: CurrentUserShape,
   ) {
     // The customer push (only for SENT invoices) is decided in the service by
     // status transition — see InvoicesService.update().
-    return this.invoicesService.update(id, dto, user.name);
+    const updated = await this.invoicesService.update(id, dto, user.name);
+    // Edited lines get their bookings' small print back (Draft/Scheduled).
+    if (dto.lineItems) {
+      await this.invoiceBookings.refreshDetails(id);
+      return this.invoicesService.findOne(id);
+    }
+    return updated;
+  }
+
+  // The bookings linked to the invoice, how its lines match them, and any
+  // changes since it was sent -- the admin's "Bookings on this invoice".
+  @Get(':id/bookings')
+  bookings(@Param('id') id: string) {
+    return this.invoiceBookings.overview(id);
+  }
+
+  @Post(':id/bookings')
+  setBookings(
+    @Param('id') id: string,
+    @Body() dto: SetInvoiceBookingsDto,
+    @CurrentUser() user: CurrentUserShape,
+  ) {
+    return this.invoiceBookings.setBookings(id, dto, user.name);
+  }
+
+  @Post(':id/rebuild-lines')
+  rebuildLines(@Param('id') id: string, @CurrentUser() user: CurrentUserShape) {
+    return this.invoiceBookings.rebuild(id, user.name);
+  }
+
+  @Post(':id/line-check/dismiss')
+  dismissLineCheck(@Param('id') id: string) {
+    return this.invoiceBookings.dismissCheck(id);
+  }
+
+  @Post(':id/booking-changes')
+  resolveBookingChanges(
+    @Param('id') id: string,
+    @Body() dto: ResolveBookingChangesDto,
+    @CurrentUser() user: CurrentUserShape,
+  ) {
+    return this.invoiceBookings.resolveChanges(id, dto.action, user.name);
   }
 
   @RequirePermission('invoicing.manage')
@@ -75,18 +121,20 @@ export class InvoicesController {
   }
 
   @Post(':id/send')
-  sendEmail(@Param('id') id: string, @CurrentUser() user: CurrentUserShape) {
+  async sendEmail(@Param('id') id: string, @CurrentUser() user: CurrentUserShape) {
+    await this.invoiceBookings.refreshDetails(id);
     return this.invoicesService.sendEmail(id, user.name);
   }
 
   // Schedule Send: queue the invoice to be emailed at a set time (or move an
   // already scheduled one). DELETE cancels it back to draft.
   @Post(':id/schedule-send')
-  scheduleSend(
+  async scheduleSend(
     @Param('id') id: string,
     @Body() dto: ScheduleSendDto,
     @CurrentUser() user: CurrentUserShape,
   ) {
+    await this.invoiceBookings.refreshDetails(id);
     return this.invoicesService.scheduleSend(id, dto, user.name);
   }
 

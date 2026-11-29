@@ -102,8 +102,61 @@ class LineItem {
 
   @Prop({ min: 0, max: 100, default: 0 })
   discountPercent?: number;
+
+  // The small print under a line on the invoice: which bookings it covers,
+  // e.g. "Biscuit · 8 walks: Mon 3, Wed 5 … Nov". Worked out from the
+  // bookings linked to the invoice (InvoiceBookingsService.refreshDetails)
+  // while it's Draft or Scheduled, then left as sent.
+  @Prop()
+  details?: string;
 }
 const LineItemSchema = SchemaFactory.createForClass(LineItem);
+
+// A change to a booking on an invoice that has already gone to the customer
+// (sent, overdue or paid). The invoice itself is left as sent; staff choose
+// what to do with these from the invoice (Update & resend, Bill the
+// difference, or Dismiss), which clears them.
+@Schema({ _id: false })
+export class InvoiceBookingChange {
+  // added: linked after sending; removed: deleted or unlinked; changed: a
+  // different product or quantity; moved: the same booking on another day.
+  @Prop({ required: true, enum: ['added', 'removed', 'changed', 'moved'] })
+  kind: 'added' | 'removed' | 'changed' | 'moved';
+
+  @Prop({ type: MongooseSchema.Types.ObjectId })
+  booking?: Types.ObjectId;
+
+  // YYYY-MM-DD: the booking's day now (or, when removed, the day it was).
+  @Prop({ required: true })
+  date: string;
+
+  // For a move: the day it was on before.
+  @Prop()
+  fromDate?: string;
+
+  @Prop()
+  animals?: string;
+
+  @Prop()
+  fromProduct?: string;
+
+  @Prop()
+  toProduct?: string;
+
+  @Prop()
+  fromQuantity?: number;
+
+  @Prop()
+  toQuantity?: number;
+
+  // Rough money effect at the invoice's prices, travel included.
+  @Prop({ default: 0 })
+  amount: number;
+
+  @Prop({ default: () => new Date() })
+  at: Date;
+}
+const InvoiceBookingChangeSchema = SchemaFactory.createForClass(InvoiceBookingChange);
 
 @Schema({ timestamps: true })
 export class Invoice extends Document {
@@ -172,6 +225,28 @@ export class Invoice extends Document {
 
   @Prop({ type: InvoiceBoardingPlanSchema })
   boardingPlan?: InvoiceBoardingPlan;
+
+  // Every day (YYYY-MM-DD) with a booking on this invoice, for the month
+  // schedule printed on the PDF. Kept with the lines' details (see
+  // LineItem.details).
+  @Prop({ type: [String], default: undefined })
+  bookingDates?: string[];
+
+  // Booking changes since the invoice went to the customer -- see
+  // InvoiceBookingChange.
+  @Prop({ type: [InvoiceBookingChangeSchema], default: [] })
+  bookingChanges: InvoiceBookingChange[];
+
+  // Money from booking changes that staff dealt with outside this invoice
+  // (billed on a new invoice, or dismissed), so the next change isn't
+  // counted twice when comparing the lines with the bookings.
+  @Prop({ default: 0 })
+  bookingAdjustments?: number;
+
+  // Staff chose "Leave as it is" on the lines-don't-match-the-bookings
+  // warning, or settled a sent invoice's changes another way.
+  @Prop({ default: false })
+  lineCheckDismissed?: boolean;
 }
 
 export const InvoiceSchema = SchemaFactory.createForClass(Invoice);
