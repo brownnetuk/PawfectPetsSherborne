@@ -20,6 +20,18 @@ Admin dashboard: **Invoices & Quotes**. Staff app: **Business > Invoicing**.
 
 "Partially paid" and "Outstanding" are filters worked out from the payments.
 
+### Automatic overdue reminders
+
+Once an invoice is overdue and still has money owing, the **Payment Overdue** email (Settings > Email Templates) goes out on its own at **2, 4, 7 and 10 days overdue** (day 1 is the day after the due date). Reminders are checked every hour and only sent between 9am and 6pm UK time.
+
+- Each reminder is sent once (`Invoice.overdueRemindersSent`). If one is missed, say the server was down, only the latest one due is sent, never a burst of older ones. An invoice that was already 8 days overdue when this started gets the 7-day reminder and then the 10-day one.
+- From **11 days overdue** the invoice is flagged **Very Overdue** (`Invoice.veryOverdueAt`): a dark red badge next to its Overdue status, a **Very Overdue** quick filter, and one staff bell notification (under the "Invoice overdue" toggle). No email is sent for this step. The flag clears when the invoice is paid or cancelled.
+- Reminders stop as soon as the invoice is paid or cancelled, or has nothing left to pay.
+- **Per customer:** untick **Send automatic overdue reminders** on Customer Defaults to stop them for that customer (`Customer.overdueRemindersOff`). Their invoices are still flagged Very Overdue, and **Overdue Payment** still sends one by hand.
+- Each automatic reminder shows in the customer's Activity as "Overdue payment reminder sent" by "Automatic reminder (N days)". One that can't be sent (no email address, say) is recorded as "Overdue reminder not sent" and isn't retried.
+
+The rules live in `backend/src/invoices/overdue-reminders.util.ts` and `InvoicesService.runOverdueReminders()`.
+
 Actions on an invoice: View, Edit, Send (with a preview of the email), Payments, Request Deposit, **Tick Bookings**, **Overdue Payment** reminder, Delete.
 
 ### Invoices and their bookings

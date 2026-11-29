@@ -2102,6 +2102,7 @@ function CustomerDefaultsTab({ customer, onChange }: { customer: Customer; onCha
       <DefaultProductCard customer={customer} products={products} onChange={onChange} />
       <TravelCard customer={customer} products={products} onChange={onChange} />
       <PricingOverrideCard customer={customer} products={products} onChange={onChange} />
+      <OverdueRemindersCard customer={customer} onChange={onChange} />
       <RegularDaysCard customer={customer} onChange={onChange} />
       <CustomerPortalCard customer={customer} onChange={onChange} />
     </div>
@@ -2582,6 +2583,52 @@ function DefaultProductCard({
           <span style={{ color: 'var(--brand-green)', fontSize: '0.85rem', fontWeight: 600 }}>Saved.</span>
         )}
       </div>
+    </div>
+  );
+}
+
+// Customer Defaults > Overdue Reminders: the automatic reminder emails at
+// 2, 4, 7 and 10 days overdue (InvoicesService.runOverdueReminders()). Saves
+// straight away when ticked or unticked.
+function OverdueRemindersCard({ customer, onChange }: { customer: Customer; onChange: () => void }) {
+  const [on, setOn] = useState(!customer.overdueRemindersOff);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle(next: boolean) {
+    setOn(next);
+    setSaving(true);
+    setError(null);
+    try {
+      await api.updateCustomer(customer._id, { overdueRemindersOff: !next });
+      onChange();
+    } catch (err) {
+      setOn(!next);
+      setError(err instanceof Error ? err.message : 'Failed to save overdue reminders');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h2>Overdue Reminders</h2>
+      <p style={{ color: 'var(--muted)', fontSize: '0.88rem', marginTop: -6 }}>
+        Unpaid invoices are chased automatically by email at 2, 4, 7 and 10 days overdue, then
+        flagged Very Overdue with no further email. Untick to stop the automatic emails for this
+        customer. Overdue Payment still sends one by hand.
+      </p>
+      {error && <div className="error-banner">{error}</div>}
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 400 }}>
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={saving}
+          onChange={(e) => toggle(e.target.checked)}
+          style={{ width: 'auto' }}
+        />
+        Send automatic overdue reminders
+      </label>
     </div>
   );
 }

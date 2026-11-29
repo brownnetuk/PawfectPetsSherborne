@@ -330,6 +330,12 @@ export class Customer extends Document {
   @Prop({ type: [PricingOverrideSchema], default: [] })
   pricingOverrides?: PricingOverride[];
 
+  // Customer Defaults > Overdue Reminders: off stops the automatic overdue
+  // reminder emails for this customer (Overdue Payment by hand still works,
+  // and their invoices are still flagged Very Overdue).
+  @Prop({ default: false })
+  overdueRemindersOff?: boolean;
+
   // Customer app (portal) access. `portalActive` is toggled by staff (Customer
   // Defaults > Customer Portal) and is safe to expose; credentials live in the
   // hidden sub-doc below.

@@ -16,7 +16,7 @@ What's stored on a customer:
 - Emergency vet and the signed alternative vet care authorisation.
 - Security: keys provided, the alarm / key-safe code (encrypted; only staff with `customers.viewSecurity` can reveal it), further information.
 - The signed agreement: name, signature, date, and the terms version and document date at the time of signing.
-- **Customer Defaults**: default product, travel charging and pricing overrides (see below), regular days (used for "Recommended" on the calendar and for income projections), and app access.
+- **Customer Defaults**: default product, travel charging and pricing overrides (see below), automatic overdue reminders on or off (see [Invoicing and Finance](Invoicing-and-Finance)), regular days (used for "Recommended" on the calendar and for income projections), and app access.
 
 ### Travel
 

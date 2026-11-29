@@ -39,6 +39,7 @@ const CUSTOMER_FIELDS: DiffFieldSpec[] = [
   { path: 'emergencyVet.email', label: 'Emergency vet: email' },
   { path: 'security.keysProvided', label: 'Security: keys provided' },
   { path: 'security.furtherInformation', label: 'Security: further information' },
+  { path: 'overdueRemindersOff', label: 'Automatic overdue reminders off' },
 ];
 
 /**
