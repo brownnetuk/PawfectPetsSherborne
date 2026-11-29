@@ -62,7 +62,8 @@ export function Overview() {
           ['Financial', 'Snapshot, payments, expenses, credit notes, transfers, bank accounts, receipt uploads.'],
           ['Reports', 'Profit and loss, expenses by category, income by customer, income due.'],
           ['Staff Training', 'Build training modules, assign them and see who has passed.'],
-          ['Settings', 'Everything you can configure, including this Help.'],
+          ['Settings', 'Everything you can configure.'],
+          ['Help', 'This guide.'],
         ]}
       />
       <Callout title="Permissions, not hidden pages.">

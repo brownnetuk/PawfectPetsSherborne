@@ -21,6 +21,7 @@ The back-office web app for running the business. Staff use it at a desk in a br
 | Reports | `/reports` | P/L, expense summary by category, income summary by customer, income (invoices due in a date range) |
 | Staff Training | `/staff-training`, `/my-training` | Training Admin (needs `training.manage`) and My Training. See [Compliance and training](Compliance-and-Training). |
 | Settings | `/settings` | Everything configurable. See [Settings reference](Settings-Reference). |
+| Help | `/help` | A built-in, searchable guide to how the whole app works, with diagrams. Its content lives in `admin/src/help/`; update the matching section when a feature changes. |
 
 The top bar shows the version, the notification bell (the staff notification feed), your initials and **Log out**. Clicking your initials shows a **QR code of the server address**, which the [Staff app](Staff-App) scans on first launch to connect itself.
 

@@ -1,7 +1,7 @@
-// Settings > Help: a guide to how the whole app works, with diagrams.
+// Help (side menu, under Settings): a guide to how the whole app works, with diagrams.
 // The content is plain JSX in the sections*.tsx files, so it ships with the
-// app and stays in step with each release. Loaded lazily by SettingsPage so
-// it adds nothing to the Settings bundle until opened.
+// app and stays in step with each release. The Help page is its own lazily
+// loaded route, so it adds nothing to other pages' bundles.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DiagramDefs } from './diagrams';
 import type { HelpSectionDef } from './parts';

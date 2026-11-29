@@ -17,6 +17,7 @@ const ReportsPage = lazy(() => import('./pages/ReportsPage'));
 const InvoicesPage = lazy(() => import('./pages/InvoicesPage'));
 const CommunicationsPage = lazy(() => import('./pages/CommunicationsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const HelpPage = lazy(() => import('./pages/HelpPage'));
 const StaffTrainingPage = lazy(() => import('./pages/StaffTrainingPage'));
 const MyTrainingPage = lazy(() => import('./pages/MyTrainingPage'));
 
@@ -47,6 +48,7 @@ export default function App() {
           <Route path="/staff-training" element={<StaffTrainingPage />} />
           <Route path="/my-training" element={<MyTrainingPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/help" element={<HelpPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
