@@ -62,6 +62,8 @@ function defaultElement(type: PdfElementType): PdfTemplateElement {
     // ADD_TYPES, so this is just exhaustiveness for the compiler.
     case 'visitTable':
       return { ...base, type, width: 280, height: 68, title: 'Visit Schedule', rows: [] };
+    case 'bookingCalendar':
+      return { ...base, type, width: 200, height: 120, title: 'Your bookings', month: '2026-01', days: [] };
   }
 }
 

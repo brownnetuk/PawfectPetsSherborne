@@ -179,8 +179,24 @@ class _InvoiceSheetState extends State<_InvoiceSheet> {
           ...inv.lineItems.map((li) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text('${li.description}  ×${li.quantity % 1 == 0 ? li.quantity.toInt() : li.quantity}')),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${li.description}  ×${li.quantity % 1 == 0 ? li.quantity.toInt() : li.quantity}'),
+                          if (li.details != null && li.details!.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                li.details!,
+                                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                     Text(money.format(li.lineTotal)),
                   ],
                 ),

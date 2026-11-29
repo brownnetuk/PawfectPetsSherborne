@@ -5,6 +5,7 @@ import ActionsMenu from '../components/ActionsMenu';
 import DocumentFormModal from '../components/DocumentFormModal';
 import { MailIcon, MailOpenIcon } from '../components/icons';
 import InvoiceActivityPanel from '../components/InvoiceActivityPanel';
+import InvoiceBookingsCard from '../components/InvoiceBookingsCard';
 import LinkCalendarItemsModal from '../components/LinkCalendarItemsModal';
 import Modal from '../components/Modal';
 import OverduePaymentModal, { invoiceBalanceDue } from '../components/OverduePaymentModal';
@@ -366,7 +367,7 @@ function InvoicesTab() {
       { label: 'Payments', onClick: () => setRecordingPayment(inv) },
       { label: 'Request Deposit', onClick: () => setRequestingDeposit(inv) },
       {
-        label: 'Link to Calendar Item',
+        label: 'Tick Bookings',
         onClick: () => {
           setNotice(null);
           setLinkingCalendar(inv);
@@ -563,6 +564,11 @@ function InvoicesTab() {
                       Partially Paid
                     </span>
                   )}
+                  {(inv.bookingChanges?.length ?? 0) > 0 && (
+                    <span className="badge badge-pending" style={{ marginTop: 4 }}>
+                      Bookings changed
+                    </span>
+                  )}
                   {inv.status === 'scheduled' && inv.scheduledSendAt && (
                     <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 4 }}>
                       Sends {formatScheduledSend(inv.scheduledSendAt)}
@@ -598,6 +604,23 @@ function InvoicesTab() {
                   refreshToken={activityVersion}
                   open={activityOpen}
                   onToggle={() => setActivityOpen((o) => !o)}
+                />
+              </div>
+              <div style={{ maxWidth: 900, margin: '0 auto' }}>
+                <InvoiceBookingsCard
+                  key={viewing._id}
+                  invoice={viewing}
+                  refreshToken={activityVersion}
+                  onChanged={(message) => {
+                    if (message) setNotice(message);
+                    refresh();
+                  }}
+                  onResend={(inv) => setSendPreview(inv)}
+                  onTick={() => {
+                    setNotice(null);
+                    setLinkingCalendar(viewing);
+                  }}
+                  onOpenInvoice={(inv) => handleViewPdf(inv)}
                 />
               </div>
               {pdfError && <div className="error-banner" style={{ maxWidth: 900, margin: '0 auto 16px' }}>{pdfError}</div>}
@@ -675,6 +698,9 @@ function InvoicesTab() {
                       )}
                     </span>
                     {isPartiallyPaid(inv) && <span className="badge badge-partially_paid">Partially Paid</span>}
+                    {(inv.bookingChanges?.length ?? 0) > 0 && (
+                      <span className="badge badge-pending">Bookings changed</span>
+                    )}
                     {inv.status === 'scheduled' && inv.scheduledSendAt && (
                       <div style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: 2 }}>
                         Sends {formatScheduledSend(inv.scheduledSendAt)}

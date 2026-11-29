@@ -4,14 +4,13 @@ import Modal from './Modal';
 import type { DayBooking, Invoice, VisitMapping } from '../types';
 import { isBoardingProduct, isDayCareProduct, isVisitProduct } from '../utils/visitMapping';
 
-// Invoices > Actions > "Link to Calendar Item": ties bookings already on the
+// Invoices > an invoice's "Tick bookings": ties bookings already on the
 // calendar (walks, visits, day care, boarding stays) for the invoice's
-// customer to that invoice, or unties them. Linking only sets each booking's
-// `invoice` -- the same field Generate Invoices sets -- so the bookings show
-// the invoice number on the calendar and Generate Invoices skips them. The
-// invoice's lines are left alone unless "Add lines" is ticked (Draft or
-// Scheduled invoices only, via the same attach-invoice sync an edited
-// booking uses).
+// customer to that invoice, or unties them, so the bookings show the invoice
+// number on the calendar and Generate Invoices skips them. The invoice's
+// booking lines follow the ticks while it's Draft or Scheduled (the server
+// rebuilds them -- POST /invoices/:id/bookings); once it's been sent it stays
+// as sent and each change is listed on the invoice for staff to deal with.
 
 type Kind = 'walk' | 'visit' | 'daycare' | 'boarding';
 const KIND_LABELS: Record<Kind, string> = { walk: 'Walk', visit: 'Visit', daycare: 'Day Care', boarding: 'Boarding' };
@@ -120,10 +119,9 @@ export default function LinkCalendarItemsModal({ invoice, onClose, onSaved }: Pr
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [month, setMonth] = useState('');
   const [showOther, setShowOther] = useState(false);
-  const [addLines, setAddLines] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const canAddLines = invoice.status === 'draft' || invoice.status === 'scheduled';
+  const linesFollow = invoice.status === 'draft' || invoice.status === 'scheduled';
 
   useEffect(() => {
     let cancelled = false;
@@ -154,15 +152,8 @@ export default function LinkCalendarItemsModal({ invoice, onClose, onSaved }: Pr
     setError(null);
     try {
       const linkIds = toLink.flatMap((i) => i.rows.filter((r) => !refId(r.invoice)).map((r) => r._id));
-      if (linkIds.length > 0) {
-        if (addLines && canAddLines) {
-          await api.attachDayBookingsToInvoice(linkIds, invoice._id);
-        } else {
-          for (const id of linkIds) await api.updateDayBooking(id, { invoice: invoice._id });
-        }
-      }
       const unlinkIds = toUnlink.flatMap((i) => i.rows.filter((r) => refId(r.invoice) === invoice._id).map((r) => r._id));
-      for (const id of unlinkIds) await api.updateDayBooking(id, { invoice: null });
+      await api.setInvoiceBookings(invoice._id, { link: linkIds, unlink: unlinkIds, lines: 'follow' });
       const parts = [
         toLink.length > 0 && `linked ${toLink.length} calendar item${toLink.length === 1 ? '' : 's'}`,
         toUnlink.length > 0 && `unlinked ${toUnlink.length}`,
@@ -178,12 +169,14 @@ export default function LinkCalendarItemsModal({ invoice, onClose, onSaved }: Pr
   const allVisibleTicked = tickable.length > 0 && tickable.every((i) => ticked[i.key]);
 
   return (
-    <Modal title={`Link ${invoice.invoiceNumber} to Calendar Items`} onClose={onClose} wide>
+    <Modal title={`Bookings on ${invoice.invoiceNumber}`} onClose={onClose} wide>
       {error && <div className="error-banner">{error}</div>}
       <p style={{ color: 'var(--muted)', fontSize: '0.88rem', marginTop: -6 }}>
         Tick {customerName ? `${customerName}'s` : 'the customer’s'} bookings that this invoice covers. Linked bookings
-        show {invoice.invoiceNumber} on the calendar and Generate Invoices skips them. Untick one to unlink it. The
-        invoice’s lines aren’t changed{canAddLines ? ' unless you tick “Add lines” below' : ''}.
+        show {invoice.invoiceNumber} on the calendar and Generate Invoices skips them. Untick one to unlink it.{' '}
+        {linesFollow
+          ? 'The invoice’s lines follow: each booking goes on its product’s line, with travel recounted. Lines you added yourself stay as they are.'
+          : 'It has already gone to the customer, so its lines stay as sent and the change is listed on the invoice for you to deal with.'}
       </p>
 
       {items === null && !error ? (
@@ -284,12 +277,6 @@ export default function LinkCalendarItemsModal({ invoice, onClose, onSaved }: Pr
             )}
           </div>
 
-          {canAddLines && toLink.length > 0 && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: '0.88rem' }}>
-              <input type="checkbox" checked={addLines} onChange={(e) => setAddLines(e.target.checked)} />
-              Add lines to {invoice.invoiceNumber} for the newly linked bookings
-            </label>
-          )}
         </>
       )}
 

@@ -43,6 +43,7 @@ import type {
   IncomeExpenseMonth,
   IncomeMonth,
   Invoice,
+  InvoiceBookingsOverview,
   InvoiceTerm,
   LineItem,
   Message,
@@ -518,6 +519,32 @@ export function createInvoice(input: CreateInvoiceInput): Promise<Invoice> {
 }
 export function updateInvoice(id: string, input: Partial<CreateInvoiceInput>): Promise<Invoice> {
   return request(`/invoices/${id}`, { method: 'PATCH', body: JSON.stringify(input) });
+}
+// The bookings linked to an invoice, how its lines match them, and any
+// changes since it was sent (Invoices > the open invoice's Bookings card).
+export function getInvoiceBookings(id: string): Promise<InvoiceBookingsOverview> {
+  return request(`/invoices/${id}/bookings`);
+}
+// Ticks/unticks bookings on an invoice. 'follow' (default): a Draft or
+// Scheduled invoice's lines follow; a sent one records the change. 'keep':
+// just link them (the caller built the lines itself).
+export function setInvoiceBookings(
+  id: string,
+  input: { link?: string[]; unlink?: string[]; lines?: 'follow' | 'keep' },
+): Promise<{ linked: number; unlinked: number; invoice: Invoice }> {
+  return request(`/invoices/${id}/bookings`, { method: 'POST', body: JSON.stringify(input) });
+}
+export function rebuildInvoiceLines(id: string): Promise<Invoice> {
+  return request(`/invoices/${id}/rebuild-lines`, { method: 'POST' });
+}
+export function dismissInvoiceLineCheck(id: string): Promise<Invoice> {
+  return request(`/invoices/${id}/line-check/dismiss`, { method: 'POST' });
+}
+export function resolveInvoiceBookingChanges(
+  id: string,
+  action: 'update' | 'difference' | 'dismiss',
+): Promise<{ invoice: Invoice; created?: Invoice }> {
+  return request(`/invoices/${id}/booking-changes`, { method: 'POST', body: JSON.stringify({ action }) });
 }
 export function updateInvoiceStatus(id: string, status: string): Promise<Invoice> {
   return request(`/invoices/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });

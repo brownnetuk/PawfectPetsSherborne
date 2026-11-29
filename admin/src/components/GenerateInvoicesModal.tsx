@@ -267,28 +267,29 @@ export default function GenerateInvoicesModal({
       paymentTerms: defaultTerm?.text,
       subject: `Bookings for ${monthLabel}`,
     });
-    for (const bookingId of group.bookingIds) {
-      await api.updateDayBooking(bookingId, { invoice: invoice._id });
-    }
+    // One request links them all (and puts their days under the lines).
+    await api.setInvoiceBookings(invoice._id, { link: group.bookingIds, lines: 'keep' });
     return invoice;
   }
 
-  // Adds the group's lines (bookings plus travel) to an existing invoice,
-  // the same way a new booking's "Add to INV…" does (BookingInvoicePrompt),
-  // then links each booking to it. Linking alone leaves the bookings showing
-  // the invoice number while the invoice never bills them.
+  // Puts the group's bookings on an existing invoice. A Draft or Scheduled
+  // one's lines follow its bookings, so the server works the lines (and
+  // travel) out from everything linked -- nothing is added twice or missed.
+  // A sent one (Add & Send) gets the group's lines merged in here, as the
+  // customer is about to be sent the updated invoice.
   async function matchTo(group: CustomerGroup, invoiceId: string) {
     // Re-read it so lines added since the list loaded aren't lost.
     const current = await api.getInvoice(invoiceId);
     const currentDue = dateKey(new Date(current.dueDate));
-    await api.updateInvoice(invoiceId, {
-      lineItems: mergeLineItems(current.lineItems, linesFor(group)),
-      // Still due on the last date it covers, if these bookings run later.
-      ...(group.lastDate > currentDue ? { dueDate: group.lastDate } : {}),
-    });
-    for (const bookingId of group.bookingIds) {
-      await api.updateDayBooking(bookingId, { invoice: invoiceId });
+    const unsent = current.status === 'draft' || current.status === 'scheduled';
+    if (!unsent || group.lastDate > currentDue) {
+      await api.updateInvoice(invoiceId, {
+        ...(unsent ? {} : { lineItems: mergeLineItems(current.lineItems, linesFor(group)) }),
+        // Still due on the last date it covers, if these bookings run later.
+        ...(group.lastDate > currentDue ? { dueDate: group.lastDate } : {}),
+      });
     }
+    await api.setInvoiceBookings(invoiceId, { link: group.bookingIds, lines: unsent ? 'follow' : 'keep' });
   }
 
   async function handleConfirm() {

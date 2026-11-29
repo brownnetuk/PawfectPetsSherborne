@@ -9,6 +9,7 @@ import type {
   PdfElementType,
   PdfItemTableElement,
   PdfTemplateElement,
+  PdfBookingCalendarElement,
   PdfVisitTableElement,
   Quote,
 } from '../types';
@@ -290,6 +291,8 @@ const TABLE_ROW_PADDING = 10;
 
 interface MeasuredRow {
   lines: string[];
+  // The line's small print (which bookings it covers), wrapped.
+  details: string[];
   height: number;
   item: Invoice['lineItems'][number];
   index: number;
@@ -301,7 +304,14 @@ function measureTableRows(doc: jsPDF, lineItems: Invoice['lineItems'], width: nu
   doc.setFontSize(9.5);
   return lineItems.map((item, index) => {
     const lines = doc.splitTextToSize(item.description, descWidth) as string[];
-    return { lines, height: Math.max(lines.length * 12, 12) + TABLE_ROW_PADDING, item, index };
+    const details = measureDetails(doc, item.details, descWidth);
+    return {
+      lines,
+      details,
+      height: Math.max(lines.length * 12, 12) + details.length * DETAILS_LINE_H + TABLE_ROW_PADDING,
+      item,
+      index,
+    };
   });
 }
 
@@ -336,6 +346,7 @@ function drawTableRow(doc: jsPDF, x: number, y: number, width: number, row: Meas
       doc.text(String(row.index + 1), tx, rowMid + 3, { align: col.align });
     } else if (col.key === 'desc') {
       row.lines.forEach((line, i) => doc.text(line, tx, y + TABLE_ROW_PADDING / 2 + 10 + i * 12, { align: col.align }));
+      drawDetails(doc, row.details, tx, y + TABLE_ROW_PADDING / 2 + 10 + row.lines.length * 12);
     } else if (col.key === 'qty') {
       doc.text(row.item.quantity.toFixed(2), tx, rowMid + 3, { align: col.align });
     } else if (col.key === 'price') {
@@ -583,6 +594,8 @@ function resolveLayout(
       natural = Math.max(el.height, TABLE_HEADER_HEIGHT + rows.reduce((sum, r) => sum + r.height, 0));
     } else if (el.type === 'visitTable') {
       natural = Math.max(el.height, VISIT_TITLE_H + el.rows.length * VISIT_ROW_H);
+    } else if (el.type === 'bookingCalendar') {
+      natural = Math.max(el.height, bookingCalendarHeight(el));
     }
     naturalHeight.set(el.id, natural);
 
@@ -711,7 +724,7 @@ export async function buildInvoicePdf(
   const saved = (businessInfo.invoicePdfTemplate ?? []) as unknown as PdfTemplateElement[];
   const rawTemplate =
     saved.length && !isPreRestyleTemplate(saved) ? saved : DEFAULT_INVOICE_TEMPLATE;
-  const template = injectVisitSchedule(prepareForKind(rawTemplate, kind), record);
+  const template = injectBookingCalendar(injectVisitSchedule(prepareForKind(rawTemplate, kind), record), record, kind);
   const vars = buildPdfVars(record, kind, businessInfo);
   const isPaid = kind === 'invoice' && record.status === 'paid';
   const visibleElements = template.filter((el) => isVisible(el, isPaid, kind));
@@ -729,6 +742,7 @@ export async function buildInvoicePdf(
     else if (el.type === 'image') drawImage(doc, el, logo);
     else if (el.type === 'qrcode') drawQr(doc, el, qrDataUrls.get(el.id) ?? null);
     else if (el.type === 'visitTable') drawVisitTable(doc, el);
+    else if (el.type === 'bookingCalendar') drawBookingCalendar(doc, el);
   };
 
   const bottomLimit = PAGE_HEIGHT - BOTTOM_MARGIN;
@@ -786,5 +800,137 @@ export function elementTypeLabel(type: PdfElementType): string {
     // the Settings template editor's palette.
     case 'visitTable':
       return 'Visit schedule';
+    case 'bookingCalendar':
+      return 'Booking schedule';
   }
+}
+
+// --- Booking small print and month schedule ---------------------------------
+// A line's `details` (the bookings it covers, e.g. "Biscuit · 8 walks: Mon 3,
+// Wed 5 … Nov") prints small and muted under its description. An invoice
+// whose bookings all fall in one month also gets a little month calendar
+// under the notes with those days filled in. Kept in sync by hand across
+// admin/src/pdf/invoicePdf.ts, frontend/src/pdf/invoicePdf.ts and
+// backend/src/invoices/pdf/invoice-pdf.util.ts.
+const DETAILS_LINE_H = 10;
+
+function measureDetails(doc: jsPDF, details: string | undefined, width: number): string[] {
+  if (!details) return [];
+  setPdfFont(doc, 'body', 'normal');
+  doc.setFontSize(7.5);
+  const lines = doc.splitTextToSize(details, width) as string[];
+  // Back to the description's font for the next row's measurement.
+  setPdfFont(doc, 'body', 'bold');
+  doc.setFontSize(9.5);
+  return lines;
+}
+
+function drawDetails(doc: jsPDF, lines: string[], x: number, y: number): void {
+  if (lines.length === 0) return;
+  setPdfFont(doc, 'body', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...hexToRgb(MUTED));
+  lines.forEach((line, i) => doc.text(line, x, y + 1 + i * DETAILS_LINE_H));
+  setPdfFont(doc, 'body', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(...hexToRgb(INK));
+}
+
+const CAL_TITLE_H = 16;
+const CAL_HEAD_H = 11;
+const CAL_CELL_H = 15;
+const CAL_GAP = 2;
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+// Monday-first weeks of the month: day numbers, null for padding.
+function calendarWeeks(month: string): (number | null)[][] {
+  const [y, m] = month.split('-').map(Number);
+  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); // 0 = Sunday
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const cells: (number | null)[] = Array((first + 6) % 7).fill(null);
+  for (let d = 1; d <= days; d++) cells.push(d);
+  while (cells.length % 7) cells.push(null);
+  const weeks: (number | null)[][] = [];
+  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+  return weeks;
+}
+
+function bookingCalendarHeight(el: PdfBookingCalendarElement): number {
+  return CAL_TITLE_H + CAL_HEAD_H + calendarWeeks(el.month).length * (CAL_CELL_H + CAL_GAP) + 4;
+}
+
+function drawBookingCalendar(doc: jsPDF, el: PdfBookingCalendarElement): void {
+  setPdfFont(doc, 'body', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(...hexToRgb(BLUE));
+  doc.text(el.title, el.x, el.y + 9);
+  const cellW = (el.width - CAL_GAP * 6) / 7;
+  const headY = el.y + CAL_TITLE_H;
+  setPdfFont(doc, 'body', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(...hexToRgb(MUTED));
+  ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach((d, i) =>
+    doc.text(d, el.x + i * (cellW + CAL_GAP) + cellW / 2, headY + 7, { align: 'center' }),
+  );
+  const booked = new Set(el.days);
+  calendarWeeks(el.month).forEach((week, w) => {
+    const cy = headY + CAL_HEAD_H + w * (CAL_CELL_H + CAL_GAP);
+    week.forEach((day, i) => {
+      if (day === null) return;
+      const cx = el.x + i * (cellW + CAL_GAP);
+      const on = booked.has(day);
+      if (on) {
+        doc.setFillColor(...hexToRgb(BLUE));
+        doc.roundedRect(cx, cy, cellW, CAL_CELL_H, 3, 3, 'F');
+      } else {
+        doc.setDrawColor(...hexToRgb(BORDER));
+        doc.setLineWidth(0.6);
+        doc.roundedRect(cx, cy, cellW, CAL_CELL_H, 3, 3, 'S');
+      }
+      setPdfFont(doc, 'body', on ? 'bold' : 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...hexToRgb(on ? '#ffffff' : MUTED));
+      doc.text(String(day), cx + cellW / 2, cy + CAL_CELL_H / 2 + 2.6, { align: 'center' });
+    });
+  });
+  doc.setTextColor(...hexToRgb(INK));
+}
+
+// Adds the month schedule under the notes (below the visit schedule, if one
+// was injected) for an invoice whose booking days are all in one month.
+function injectBookingCalendar(
+  template: PdfTemplateElement[],
+  record: Invoice | Quote,
+  kind: 'invoice' | 'quote',
+): PdfTemplateElement[] {
+  const dates = kind === 'invoice' ? ((record as Invoice).bookingDates ?? []) : [];
+  if (dates.length === 0) return template;
+  const month = dates[0].slice(0, 7);
+  if (!dates.every((d) => d.slice(0, 7) === month)) return template;
+  const texts = template
+    .filter((el): el is Extract<PdfTemplateElement, { type: 'text' }> => el.type === 'text')
+    .sort((a, b) => a.y - b.y);
+  const anchor = texts.find((el) => el.id === 'notes-body') ?? texts[texts.length - 1];
+  if (!anchor) return template;
+  const schedule = template.find((el) => el.type === 'visitTable');
+  const top = schedule ? schedule.y + schedule.height + 8 : anchor.y + anchor.height + 8;
+  return [
+    ...template,
+    {
+      id: 'booking-calendar',
+      type: 'bookingCalendar',
+      x: anchor.x,
+      y: top,
+      width: Math.min(anchor.width, 200),
+      // Smaller than drawn, like the visit schedule: the layout resolver's
+      // overflow pushes whatever is underneath down.
+      height: 12,
+      title: `Your ${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} bookings`,
+      month,
+      days: dates.map((d) => Number(d.slice(8, 10))),
+    },
+  ];
 }

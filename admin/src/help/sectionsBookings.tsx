@@ -97,7 +97,7 @@ export function BookingToInvoice() {
           ['A', '"Add to an invoice?" prompt'],
           ['B', 'Generate Invoices (monthly)'],
           ['C', 'Built straight away (4 and 5)'],
-          ['D', 'Link to Calendar Item'],
+          ['D', 'Tick bookings on an invoice'],
           ['E', 'Editing an invoiced booking'],
           ['F', 'Automatic line updates'],
         ].map(([l, t], i) => {
@@ -122,8 +122,8 @@ export function BookingToInvoice() {
         <line x1={896} y1={194} x2={1014} y2={194} className="d-axis" />
         <Label x={896} y={214} cls="d-t">Status: Draft</Label>
         <Label x={896} y={236}>→ Sent → Paid</Label>
-        <Label x={896} y={264}>copied lines,</Label>
-        <Label x={896} y={280}>no link back</Label>
+        <Label x={896} y={264}>lines follow its</Label>
+        <Label x={896} y={280}>ticked bookings</Label>
 
         <Label x={10} y={372}>Customers can't book directly in the portal or customer app. Their only way in is accepting a quote (5).</Label>
       </Figure>
@@ -147,19 +147,19 @@ export function BookingToInvoice() {
           [<><Tag>A</Tag>Invoice prompt</>, <>After New Booking. Lists the customer's open invoices; <strong>this month's latest open invoice is ticked for you</strong>. Or "Create a new draft". Matching lines go up in quantity and the due date moves later if needed.</>, <span key="k1" className="help-yes">Yes</span>, <span key="k2" className="help-yes">Yes</span>],
           [<><Tag>B</Tag>Generate Invoices</>, 'One month at a time. Picks up every untagged booking, groups per customer, one line per product plus travel. See the next section.', <span key="k3" className="help-yes">Yes</span>, <span key="k4" className="help-yes">Yes</span>],
           [<><Tag>C</Tag>Built straight away</>, 'Boarding & DayCare bookings and accepted quotes create the invoice and bookings together. Amending a stay\'s dates rebuilds its lines, but refuses if the new total would drop below what\'s been paid.', <span key="k5" className="help-yes">Yes</span>, <span key="k6" className="help-yes">Yes</span>],
-          [<><Tag>D</Tag>Link to Calendar Item</>, <>Invoices › Actions. Tick bookings to tag them, untick to untag. Lines are only added if you tick <strong>Add lines</strong> (Draft or Scheduled invoices only).</>, <span key="k7" className="help-yes">Yes</span>, <span key="k8" className="help-no">Only with Add lines</span>],
-          [<><Tag>E</Tag>Editing a booking</>, 'Reopen and save. The days go back on the same invoice. Lines follow while Draft or Scheduled; once sent, days are just re-tagged.', <span key="k9" className="help-yes">Yes</span>, 'Draft / Scheduled'],
-          [<><Tag>F</Tag>Automatic updates</>, 'Change a tagged booking\'s product or quantity, or delete it, and the lines change to match. See the flow below.', 'n/a', 'Draft / Scheduled'],
+          [<><Tag>D</Tag>Tick bookings</>, <>Open the invoice, <strong>Bookings on this invoice › Tick bookings</strong> (or Actions › Tick Bookings). Tick to tag, untick to untag. A Draft or Scheduled invoice's lines follow straight away; a sent one is flagged instead.</>, <span key="k7" className="help-yes">Yes</span>, 'Draft / Scheduled'],
+          [<><Tag>E</Tag>Editing a booking</>, 'Reopen and save. The days go back on the same invoice. Lines follow while Draft or Scheduled; once sent, the invoice is flagged with what changed.', <span key="k9" className="help-yes">Yes</span>, 'Draft / Scheduled'],
+          [<><Tag>F</Tag>Automatic updates</>, 'Change a tagged booking\'s product, quantity or day, or delete it, and a Draft or Scheduled invoice\'s lines and dates change to match. See the flow below.', 'n/a', 'Draft / Scheduled'],
         ]}
       />
 
       <Figure
         viewBox="0 0 980 200"
         minWidth={760}
-        label="When a booking changes: no tag, nothing happens. Tagged to a sent, overdue or paid invoice: left alone. Tagged to a draft or scheduled invoice: the line is updated and travel recounted."
-        caption="Route F. Moving a booking's date on its own doesn't change any lines."
+        label="When a booking changes: no tag, nothing happens. Tagged to a sent, overdue or paid invoice: the invoice is flagged with the change. Tagged to a draft or scheduled invoice: the lines are rebuilt from its bookings and travel recounted."
+        caption="Route F. Moving a booking to another day only changes the dates printed under its line."
       >
-        <Node x={10} y={60} w={180} h={56} title="Booking changed" lines={['product, quantity or deleted']} titleClass="d-t" />
+        <Node x={10} y={60} w={180} h={56} title="Booking changed" lines={['product, quantity, day or deleted']} titleClass="d-t" />
         <Arrow x1={192} y1={88} x2={236} y2={88} />
         <Node x={240} y={60} w={160} h={56} tone="hub" title="Has an invoice tag?" titleClass="d-t" />
         <Arrow x1={320} y1={118} x2={320} y2={150} />
@@ -171,23 +171,23 @@ export function BookingToInvoice() {
         <Node x={460} y={60} w={190} h={56} tone="hub" title="Invoice Draft or" lines={['Scheduled?']} titleClass="d-t" />
         <Arrow x1={555} y1={118} x2={555} y2={150} />
         <Label x={564} y={140}>no (sent, overdue, paid)</Label>
-        <Label x={555} y={170} cls="d-w" anchor="middle">Invoice left alone.</Label>
-        <Label x={555} y={186} cls="d-w" anchor="middle">Edit it yourself if it needs to change.</Label>
+        <Label x={555} y={170} cls="d-w" anchor="middle">Left as sent, flagged "Bookings changed".</Label>
+        <Label x={555} y={186} cls="d-w" anchor="middle">Update &amp; resend, bill the difference, or dismiss.</Label>
         <Arrow x1={652} y1={88} x2={706} y2={88} tone="acc" />
         <Label x={668} y={80} cls="d-a">yes</Label>
-        <Node x={710} y={52} w={260} h={72} tone="strong" title="Line found by item name:" lines={['old quantity off, new on. Travel recounted.', 'Hand-renamed lines are skipped.']} titleClass="d-t" />
+        <Node x={710} y={52} w={260} h={72} tone="strong" title="Lines rebuilt from the bookings:" lines={['one per product, travel recounted.', 'Your own lines are never touched.']} titleClass="d-t" />
       </Figure>
 
       <Figure
         viewBox="0 0 980 240"
         minWidth={760}
         label="Billed correctly only when tagged and on the invoice. A tag without a line is never billed. A line without a tag is billed twice."
-        caption="Check the calendar ✓ and the invoice lines together when checking a customer's bill."
+        caption="Invoices from before lines followed bookings can still look like the middle or right case: opening one shows a red 'lines don't match' warning with the fix."
       >
         {[
           { x: 10, head: 'Right', tag: 'tag INV00026', tagCls: 'd-a', inv: 'strong', line: 'Walk × 1', lineCls: 'd-a', arrow: 'acc', out: ['Billed once.', 'Calendar shows ✓.'], outCls: 'd-g' },
           { x: 340, head: 'Tag, no line', tag: 'tag INV00026', tagCls: 'd-a', inv: 'warnbox', line: 'no walk line', lineCls: 'd-w', arrow: 'warn', out: ['Never billed.', 'Shows ✓, so Generate Invoices skips it.'], outCls: 'd-w' },
-          { x: 670, head: 'Line, no tag', tag: 'tag empty', tagCls: 'd-w', inv: 'warnbox', line: 'Walk × 1', lineCls: 'd-a', arrow: 'none', out: ['Billed twice.', 'Typed by hand, so Generate bills it again.', 'Fix: Link to Calendar Item, Add lines off.'], outCls: 'd-w' },
+          { x: 670, head: 'Line, no tag', tag: 'tag empty', tagCls: 'd-w', inv: 'warnbox', line: 'Walk × 1', lineCls: 'd-a', arrow: 'none', out: ['Billed twice.', 'Typed by hand, so Generate bills it again.', 'Fix: the warning offers to link them.'], outCls: 'd-w' },
         ].map((p) => (
           <g key={p.head}>
             <Label x={p.x} y={22} cls="d-h">{p.head}</Label>
@@ -208,9 +208,10 @@ export function BookingToInvoice() {
 
       <h3>Watch for</h3>
       <ul>
-        <li><strong>Sent invoices don't follow booking changes.</strong> Edit the invoice yourself and resend it, or issue a credit note if it is paid.</li>
+        <li><strong>Sent invoices stay as sent.</strong> A booking change after sending flags the invoice ("Bookings changed" in the list) with three choices: <strong>Update &amp; resend</strong> rebuilds the lines and emails it again, <strong>Bill the difference</strong> puts the extra on a new draft invoice, <strong>Dismiss</strong> keeps it as it is.</li>
         <li><strong>Day panel walks wait for Generate Invoices.</strong> If it isn't run for that month, they are never billed. A missing ✓ is the sign.</li>
-        <li><strong>Hand-typed booking lines aren't linked.</strong> Afterwards, use Link to Calendar Item with Add lines off to tag the bookings.</li>
+        <li><strong>Each booking line lists its days.</strong> "Biscuit · 8 walks: Tue 3, Thu 5 … Nov" prints under the line on screen, in the email and on the PDF, with a month calendar of the booked days. Customers can check exactly what they're paying for.</li>
+        <li><strong>Older invoices may not match.</strong> If a line charges for more or fewer than are tagged, the open invoice says so and offers the likely fix: link the missing bookings, rebuild the lines, or leave it as it is.</li>
         <li><strong>Prices are copied when the line is made.</strong> Changing a product price or an override only affects new lines.</li>
         <li><strong>Check which invoice is picked.</strong> Both the prompt and Generate Invoices can add to any open invoice, including one about something else.</li>
       </ul>
@@ -245,7 +246,7 @@ export function GenerateInvoices() {
         <Label x={10} y={186} cls="d-a">Due date: the customer's last booked day, or later if their payment terms say so.</Label>
       </Figure>
       <Callout kind="warn" title="Leave the dropdown on New invoice">
-        unless you really mean to add to an existing one. The dropdown offers every open invoice the customer has, from any month, so it is easy to add walks to a boarding invoice by mistake. Check the subject and date shown in the dropdown first.
+        unless you really mean to add to an existing one. The dropdown offers every open invoice the customer has, from any month, so it is easy to add walks to a boarding invoice by mistake. Check the subject and date shown in the dropdown first. If you do pick a Draft or Scheduled one, its lines are worked out again from everything tagged to it, so nothing is added twice; untick a booking on the invoice to take it back off.
       </Callout>
       <Callout kind="tip" title="Forgot a month?">
         Generate Invoices works one month at a time. Pick the earlier month and run it again; anything already tagged is skipped, so nothing is billed twice.

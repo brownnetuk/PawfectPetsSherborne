@@ -164,7 +164,12 @@ export default function InvoiceHtmlView({ invoice, businessInfo }: Props) {
             return (
               <tr key={i} style={{ borderBottom: '1px solid var(--border)' }}>
                 <td style={{ padding: '11px 14px' }}>{i + 1}</td>
-                <td style={{ padding: '11px 14px' }}>{item.description}</td>
+                <td style={{ padding: '11px 14px' }}>
+                  {item.description}
+                  {item.details && (
+                    <div style={{ color: 'var(--muted)', fontSize: '0.8rem', marginTop: 2 }}>{item.details}</div>
+                  )}
+                </td>
                 <td style={{ padding: '11px 14px', textAlign: 'right' }}>{item.quantity.toFixed(2)}</td>
                 <td style={{ padding: '11px 14px', textAlign: 'right' }}>£{money(item.unitPrice)}</td>
                 <td style={{ padding: '11px 14px', textAlign: 'right' }}>£{money(lineTotal)}</td>

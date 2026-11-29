@@ -317,7 +317,12 @@ export default function DocumentView({ kind, id }: Props) {
                 return (
                   <tr key={i} style={{ borderBottom: '1px solid var(--border)' }}>
                     <td style={{ padding: '11px 14px' }}>{i + 1}</td>
-                    <td style={{ padding: '11px 14px' }}>{item.description}</td>
+                    <td style={{ padding: '11px 14px' }}>
+                      {item.description}
+                      {item.details && (
+                        <div style={{ color: '#5f6f7a', fontSize: '0.8rem', marginTop: 2 }}>{item.details}</div>
+                      )}
+                    </td>
                     <td style={{ padding: '11px 14px', textAlign: 'right' }}>{item.quantity.toFixed(2)}</td>
                     <td style={{ padding: '11px 14px', textAlign: 'right' }}>£{money(item.unitPrice)}</td>
                     <td style={{ padding: '11px 14px', textAlign: 'right' }}>£{money(lineTotal)}</td>
@@ -339,6 +344,9 @@ export default function DocumentView({ kind, id }: Props) {
               <div className="doc-item-card" key={i}>
                 <div>
                   <div style={{ fontWeight: 600 }}>{item.description}</div>
+                  {item.details && (
+                    <div style={{ color: '#5f6f7a', fontSize: '0.8rem', marginTop: 2 }}>{item.details}</div>
+                  )}
                   <div style={{ color: 'var(--muted)', marginTop: 3 }}>
                     {item.quantity.toFixed(2)} × £{money(item.unitPrice)}
                     {item.discountPercent ? ` (−${item.discountPercent}%)` : ''}

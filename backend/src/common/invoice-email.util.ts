@@ -12,6 +12,7 @@ interface EmailLineItem {
   quantity: number;
   unitPrice: number;
   discountPercent?: number;
+  details?: string;
 }
 
 // Renders the {{items_table}} placeholder for invoice/quote emails -- inline
@@ -22,7 +23,11 @@ export function buildItemsTableHtml(lineItems: EmailLineItem[]): string {
     .map((item) => {
       const amount = item.quantity * item.unitPrice * (1 - (item.discountPercent ?? 0) / 100);
       return `<tr>
-        <td style="${cell}">${escapeHtml(item.description)}</td>
+        <td style="${cell}">${escapeHtml(item.description)}${
+          item.details
+            ? `<div style="color:#5f6f7a;font-size:12px;margin-top:2px;">${escapeHtml(item.details)}</div>`
+            : ''
+        }</td>
         <td style="${cell}text-align:center;">${item.quantity}</td>
         <td style="${cell}text-align:right;">£${item.unitPrice.toFixed(2)}</td>
         <td style="${cell}text-align:right;">${item.discountPercent ? `${item.discountPercent}%` : '—'}</td>

@@ -24,6 +24,7 @@ import { getPath, toMedicationEntries } from '../form-submissions/form-submissio
 import { FormSubmission, FormSubmissionStatus } from '../form-submissions/schemas/form-submission.schema';
 import { FormsService } from '../forms/forms.service';
 import { Invoice, InvoiceStatus } from '../invoices/schemas/invoice.schema';
+import { InvoiceBookingsService } from '../invoices/invoice-bookings.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { InvoiceTerm } from '../invoice-terms/schemas/invoice-term.schema';
 import { bookingDueDate } from '../invoice-terms/term-due-date';
@@ -189,6 +190,8 @@ export class BoardingBookingsService {
     private readonly observationsService: BookingObservationsService,
     private readonly settingsService: SettingsService,
     private readonly auditLogService: AuditLogService,
+    // Puts the bookings' dates back under the rebuilt lines after an amend.
+    private readonly invoiceBookings?: InvoiceBookingsService,
   ) {}
 
   private async nextReference(): Promise<string> {
@@ -575,6 +578,7 @@ export class BoardingBookingsService {
       );
     }
     await this.invoicesService.update(invoiceId, { lineItems }, 'Staff');
+    await this.invoiceBookings?.refreshDetails(invoiceId, { force: true });
     booking.startDate = dto.startDate;
     booking.dropOffTime = dto.dropOffTime;
     booking.endDate = endDate;

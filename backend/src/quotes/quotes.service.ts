@@ -30,6 +30,7 @@ import { Customer, CustomerStatus } from '../customers/schemas/customer.schema';
 import { InvoiceTerm } from '../invoice-terms/schemas/invoice-term.schema';
 import { bookingDueDate } from '../invoice-terms/term-due-date';
 import { Invoice } from '../invoices/schemas/invoice.schema';
+import { InvoiceBookingsService } from '../invoices/invoice-bookings.service';
 import { InvoicesService } from '../invoices/invoices.service';
 import { NotificationService } from '../notifications/notification.service';
 import { BusinessInfo } from '../settings/schemas/business-info.schema';
@@ -61,6 +62,8 @@ export class QuotesService {
     private readonly invoicesService: InvoicesService,
     private readonly notificationService: NotificationService,
     private readonly boardingBookingsService: BoardingBookingsService,
+    // The new bookings' dates under the invoice's lines.
+    private readonly invoiceBookings?: InvoiceBookingsService,
   ) {}
 
   private calculateTotals(
@@ -550,6 +553,7 @@ export class QuotesService {
       const invoiceId = (invoice._id as { toString(): string }).toString();
       await this.createBookingsFromVisitPlan(updated, invoiceId);
       await this.boardingBookingsService.createFromQuote(updated, invoiceId);
+      await this.invoiceBookings?.refreshDetails(invoiceId);
     } catch (err) {
       console.error(`Failed to create bookings from quote ${id}'s plan:`, err);
     }

@@ -730,6 +730,19 @@ class Repository {
   Future<Invoice> sendInvoiceEmail(String id) async =>
       Invoice.fromJson(await _client.post('/invoices/$id/send', {}));
 
+  /// Deals with a sent invoice's booking changes: 'update' rebuilds its lines
+  /// from the bookings (then send it again), 'difference' leaves it as sent
+  /// and puts the extra on a new draft invoice (returned), 'dismiss' keeps
+  /// it as it is.
+  Future<({Invoice invoice, Invoice? created})> resolveInvoiceBookingChanges(String id, String action) async {
+    final json = await _client.post('/invoices/$id/booking-changes', {'action': action});
+    final created = json['created'];
+    return (
+      invoice: Invoice.fromJson(json['invoice'] as Map<String, dynamic>),
+      created: created is Map<String, dynamic> ? Invoice.fromJson(created) : null,
+    );
+  }
+
   /// Schedule Send: queues a draft (or moves an already scheduled) invoice to
   /// be emailed at [sendAt]; the invoice shows as 'scheduled' until then.
   Future<Invoice> scheduleInvoiceSend(String id, DateTime sendAt) async => Invoice.fromJson(
