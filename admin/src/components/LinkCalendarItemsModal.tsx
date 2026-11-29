@@ -185,8 +185,8 @@ export default function LinkCalendarItemsModal({ invoice, onClose, onSaved }: Pr
         <div className="empty-state">No calendar bookings for this customer.</div>
       ) : (
         <>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 8 }}>
-            <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+            <select className="select-inline" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
               <option value="">All months</option>
               {months.map((m) => (
                 <option key={m} value={m}>
@@ -194,7 +194,7 @@ export default function LinkCalendarItemsModal({ invoice, onClose, onSaved }: Pr
                 </option>
               ))}
             </select>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.88rem' }}>
+            <label className="check-inline">
               <input
                 type="checkbox"
                 checked={allVisibleTicked}
@@ -206,7 +206,7 @@ export default function LinkCalendarItemsModal({ invoice, onClose, onSaved }: Pr
               Select all shown
             </label>
             {otherCount > 0 && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.88rem' }}>
+              <label className="check-inline">
                 <input type="checkbox" checked={showOther} onChange={(e) => setShowOther(e.target.checked)} />
                 Show {otherCount} on other invoices
               </label>
@@ -230,6 +230,7 @@ export default function LinkCalendarItemsModal({ invoice, onClose, onSaved }: Pr
                 return (
                   <label
                     key={i.key}
+                    className="check-row"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
