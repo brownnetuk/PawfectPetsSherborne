@@ -66,7 +66,7 @@ Quotes can be **accepted** or **declined** by the customer from the emailed link
 | Payments | Payments and other income, newest first |
 | Expenses | Date, payee, category, account, description, amount and receipt. Refunded expenses are watermarked and marked `[R]` |
 | Credit Notes | Credit against an invoice, with a reason |
-| Bank Transfers | Moves between your own accounts |
+| Bank Transfers | Moves between your own accounts. Edit (pencil) or delete a transfer and both account balances are corrected |
 | Bank Accounts | Balances and a monthly statement per account, exportable |
 | Uploads | Expense receipts: view and email them |
 

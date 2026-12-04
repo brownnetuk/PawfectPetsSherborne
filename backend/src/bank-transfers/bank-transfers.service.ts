@@ -40,17 +40,18 @@ export class BankTransfersService {
       throw new NotFoundException(`Bank transfer ${id} not found`);
     }
 
-    // 1. Reverse the existing transfer's effect.
-    await this.bankAccountsService.adjustBalance(transfer.fromAccount, transfer.amount);
-    await this.bankAccountsService.adjustBalance(transfer.toAccount, -transfer.amount);
-
-    // 2. Resolve the new values, falling back to the current ones.
+    // 1. Resolve the new values, falling back to the current ones. Validate
+    // before touching any balance so a rejected edit leaves balances alone.
     const fromAccount = dto.fromAccount ?? transfer.fromAccount.toString();
     const toAccount = dto.toAccount ?? transfer.toAccount.toString();
     const amount = dto.amount ?? transfer.amount;
     if (fromAccount === toAccount) {
       throw new BadRequestException('Source and destination accounts must be different.');
     }
+
+    // 2. Reverse the existing transfer's effect.
+    await this.bankAccountsService.adjustBalance(transfer.fromAccount, transfer.amount);
+    await this.bankAccountsService.adjustBalance(transfer.toAccount, -transfer.amount);
 
     // 3. Persist.
     if (dto.date) transfer.date = new Date(dto.date);
