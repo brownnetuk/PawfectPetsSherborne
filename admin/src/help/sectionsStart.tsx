@@ -175,7 +175,7 @@ export function Customers() {
           <p><strong>Travel Chargeable for Visits</strong> adds one travel line per visit. <strong>Travel Chargeable for Walks</strong> adds one per walk. Both use the same travel product. Day care and boarding never carry travel.</p>
         </Card>
         <Card title="Pricing Override">
-          <p>Give this customer their own price for a product. It is used everywhere a line is added for them: the item table, booking prompts, Generate Invoices, the staff app and revenue figures. Existing invoices are not repriced.</p>
+          <p>Give this customer their own price for a product. It is used everywhere a line is added for them: the item table, booking prompts, Generate Invoices, the staff app and revenue figures. Existing invoices are not repriced on their own: use <strong>Actions › Update Invoice</strong> on an invoice to bring it in line.</p>
         </Card>
         <Card title="Regular days">
           <p>The weekdays a dog normally comes. They drive the <strong>Recommended</strong> list on the calendar's day panel and the income projections.</p>

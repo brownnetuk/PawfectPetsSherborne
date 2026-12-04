@@ -22,6 +22,7 @@ import { DayBooking, DayBookingSchema } from '../day-bookings/schemas/day-bookin
 import { Product, ProductSchema } from '../products/schemas/product.schema';
 import { VisitMapping, VisitMappingSchema } from '../settings/schemas/visit-mapping.schema';
 import { InvoiceBookingsService } from './invoice-bookings.service';
+import { InvoicePricingService } from './invoice-pricing.service';
 import { InvoicesController } from './invoices.controller';
 import { InvoicesService } from './invoices.service';
 import { Invoice, InvoiceSchema } from './schemas/invoice.schema';
@@ -51,7 +52,7 @@ import { Invoice, InvoiceSchema } from './schemas/invoice.schema';
     NotificationsModule,
   ],
   controllers: [InvoicesController],
-  providers: [InvoicesService, InvoiceBookingsService],
+  providers: [InvoicesService, InvoiceBookingsService, InvoicePricingService],
   exports: [InvoicesService, InvoiceBookingsService, MongooseModule],
 })
 export class InvoicesModule {}

@@ -22,12 +22,14 @@ import { UpdateInvoiceDto } from './dto/update-invoice.dto';
 import { ScheduleSendDto } from './dto/schedule-send.dto';
 import { ResolveBookingChangesDto, SetInvoiceBookingsDto } from './dto/invoice-bookings.dto';
 import { InvoiceBookingsService } from './invoice-bookings.service';
+import { InvoicePricingService } from './invoice-pricing.service';
 
 @Controller('invoices')
 export class InvoicesController {
   constructor(
     private readonly invoicesService: InvoicesService,
     private readonly invoiceBookings: InvoiceBookingsService,
+    private readonly invoicePricing: InvoicePricingService,
   ) {}
 
   @Post()
@@ -98,6 +100,18 @@ export class InvoicesController {
   @Post(':id/rebuild-lines')
   rebuildLines(@Param('id') id: string, @CurrentUser() user: CurrentUserShape) {
     return this.invoiceBookings.rebuild(id, user.name);
+  }
+
+  // Actions › Update Invoice: what the customer's pricing overrides would
+  // change on this invoice, then applying them.
+  @Get(':id/pricing-overrides')
+  pricingPreview(@Param('id') id: string) {
+    return this.invoicePricing.preview(id);
+  }
+
+  @Post(':id/pricing-overrides')
+  applyPricing(@Param('id') id: string, @CurrentUser() user: CurrentUserShape) {
+    return this.invoicePricing.apply(id, user.name);
   }
 
   @Post(':id/line-check/dismiss')

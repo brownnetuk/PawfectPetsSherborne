@@ -32,7 +32,16 @@ Once an invoice is overdue and still has money owing, the **Payment Overdue** em
 
 The rules live in `backend/src/invoices/overdue-reminders.util.ts` and `InvoicesService.runOverdueReminders()`.
 
-Actions on an invoice: View, Edit, Send (with a preview of the email), Payments, Request Deposit, **Tick Bookings**, **Overdue Payment** reminder, Delete.
+Actions on an invoice: View, Edit, Send (with a preview of the email), **Update Invoice**, Payments, Request Deposit, **Tick Bookings**, **Overdue Payment** reminder, Delete.
+
+### Update Invoice (pricing overrides)
+
+**Actions › Update Invoice** reprices an invoice with the customer's **Pricing Override** prices (Customer Defaults), for an invoice raised before an override was added or changed. It first lists each line that would change (old and new unit price) and the old and new total, and only changes anything when you press **Update Invoice**.
+
+- A line is matched to a product by its description (the product name), as booking lines are. Only lines for a product the customer has an override for are touched. Hand-written lines, quantities, discounts and the small print stay as they are.
+- On an invoice already with the customer (Sent, Overdue or Paid) a warning says so. The customer app gets an "Invoice updated" notice as for any edit; send the invoice again so they have the new copy. A Paid invoice that now costs more goes back to Sent; a Sent or Overdue one whose payments now cover the total becomes Paid.
+- Nothing to update (no overrides, or the prices already match) just says so. Cancelled invoices can't be updated.
+- API: `GET /invoices/:id/pricing-overrides` (preview) and `POST /invoices/:id/pricing-overrides` (apply), in `backend/src/invoices/invoice-pricing.service.ts` / `.util.ts`.
 
 ### Invoices and their bookings
 
