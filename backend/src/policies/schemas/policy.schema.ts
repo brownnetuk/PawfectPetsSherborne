@@ -38,6 +38,20 @@ export class PolicySignOff {
 }
 export const PolicySignOffSchema = SchemaFactory.createForClass(PolicySignOff);
 
+// A finished (or superseded) round of Policy Reviews on the same version --
+// archived when a periodic review round opens (PoliciesService.openReviewRound()),
+// so the version's live signOffs can go back to "Not yet reviewed" without
+// losing who reviewed it last time.
+@Schema({ _id: false })
+export class PolicyPastReview {
+  @Prop({ required: true })
+  archivedAt: Date;
+
+  @Prop({ type: [PolicySignOffSchema], default: [] })
+  signOffs: PolicySignOff[];
+}
+export const PolicyPastReviewSchema = SchemaFactory.createForClass(PolicyPastReview);
+
 // One immutable published version of a policy's content -- editing a policy
 // always adds a new version (PoliciesService.publishVersion()) rather than
 // overwriting the last one, so version history and past sign-off records
@@ -65,6 +79,11 @@ export class PolicyVersion {
 
   @Prop({ type: [PolicySignOffSchema], default: [] })
   signOffs: PolicySignOff[];
+
+  // Earlier review rounds of this same version, oldest first (periodic
+  // reviews re-review unchanged content without publishing a new version).
+  @Prop({ type: [PolicyPastReviewSchema], default: [] })
+  pastReviews: PolicyPastReview[];
 }
 export const PolicyVersionSchema = SchemaFactory.createForClass(PolicyVersion);
 
@@ -121,6 +140,19 @@ export class Policy extends Document {
   // Same due-notification dedup convention as RiskAssessment.reviewDueNotified.
   @Prop({ default: false })
   reviewDueNotified?: boolean;
+
+  // The nextReviewDate a periodic review round is currently open for. When a
+  // review falls due (hourly cron) or someone uses "Start Review", the
+  // current version's sign-offs are archived and reset so everyone reviews
+  // again; once they all have, nextReviewDate moves on one interval and this
+  // is cleared. Unset whenever no periodic round is open.
+  @Prop()
+  reviewRoundFor?: string;
+
+  // When every required reviewer last completed a round (first publish or a
+  // periodic review) -- the Policies list's "Last reviewed" column.
+  @Prop()
+  lastReviewedAt?: Date;
 
   @Prop({ type: [PolicyVersionSchema], default: [] })
   versions: PolicyVersion[];

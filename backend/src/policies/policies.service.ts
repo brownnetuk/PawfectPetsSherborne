@@ -193,6 +193,9 @@ export class PoliciesService {
       policy.nextReviewDate = addReviewInterval(policy.reviewFrequency);
     }
     policy.reviewDueNotified = false;
+    // A new version is itself a fresh review round, so any periodic round
+    // that was open on the old version is finished with.
+    policy.reviewRoundFor = undefined;
     policy.auditLog.push({
       action: 'New Version Published',
       changes: `v${nextVersionNumber}${dto.changeSummary ? `: ${dto.changeSummary}` : ''}`,
@@ -226,8 +229,93 @@ export class PoliciesService {
         actor,
         at: new Date(),
       });
+      this.completeReviewRoundIfDone(policy);
       await policy.save();
     }
+    return policy;
+  }
+
+  // Periodic review: archives the current version's sign-offs into
+  // pastReviews and resets every row to unsigned, so each reviewer has to
+  // complete Policy Review again for this review cycle. Returns false (and
+  // changes nothing) when the version has nobody to review it.
+  private openReviewRound(policy: Policy, actor: string): boolean {
+    const current = policy.versions[policy.versions.length - 1];
+    if (!current || current.signOffs.length === 0) return false;
+    const now = new Date();
+    current.pastReviews = current.pastReviews ?? [];
+    current.pastReviews.push({
+      archivedAt: now,
+      signOffs: current.signOffs.map(
+        (s) =>
+          ({
+            staff: s.staff,
+            staffName: s.staffName,
+            signedAt: s.signedAt,
+            signedName: s.signedName,
+            reminderSentAt: s.reminderSentAt,
+          }) as PolicySignOff,
+      ),
+    });
+    for (const row of current.signOffs) {
+      row.signedAt = undefined;
+      row.signedName = undefined;
+      row.reminderSentAt = undefined;
+    }
+    policy.reviewRoundFor = policy.nextReviewDate ?? today();
+    policy.auditLog.push({
+      action: 'Review Started',
+      changes: `Periodic review of v${current.version}${
+        policy.nextReviewDate ? ` (due ${policy.nextReviewDate})` : ''
+      } -- ${current.signOffs.length} reviewer${current.signOffs.length === 1 ? '' : 's'} to review again`,
+      actor,
+      at: now,
+    });
+    return true;
+  }
+
+  // Once every required reviewer has signed the current version, records
+  // lastReviewedAt; if that finishes an open periodic round, also moves
+  // nextReviewDate on one interval from today.
+  private completeReviewRoundIfDone(policy: Policy): void {
+    const current = policy.versions[policy.versions.length - 1];
+    if (!current || current.signOffs.length === 0 || current.signOffs.some((s) => !s.signedAt)) return;
+    const now = new Date();
+    policy.lastReviewedAt = now;
+    if (!policy.reviewRoundFor) return;
+    policy.reviewRoundFor = undefined;
+    if (policy.reviewFrequency) {
+      policy.nextReviewDate = addReviewInterval(policy.reviewFrequency);
+    }
+    policy.reviewDueNotified = false;
+    policy.auditLog.push({
+      action: 'Review Completed',
+      changes: `Everyone has reviewed v${current.version}${
+        policy.nextReviewDate ? ` -- next review date set to ${policy.nextReviewDate}` : ''
+      }`,
+      actor: 'System',
+      at: now,
+    });
+  }
+
+  // "Start Review" (policy Actions menu) -- opens the periodic review round
+  // by hand, e.g. to review early or without waiting for the hourly check.
+  async startReview(id: string, actor: string): Promise<Policy> {
+    const policy = await this.findOne(id);
+    const current = policy.versions[policy.versions.length - 1];
+    if (!current) {
+      throw new BadRequestException('This policy has no published version yet.');
+    }
+    if (policy.status !== 'published') {
+      throw new BadRequestException('Publish this policy before starting a review.');
+    }
+    if (policy.reviewRoundFor) {
+      throw new BadRequestException('A review is already in progress for this policy.');
+    }
+    if (!this.openReviewRound(policy, actor)) {
+      throw new BadRequestException('Assign at least one reviewer (Assign Users) before starting a review.');
+    }
+    await policy.save();
     return policy;
   }
 
@@ -298,6 +386,8 @@ export class PoliciesService {
         .join('; ');
       policy.auditLog.push({ action: 'Reviewers Changed', changes, actor, at: new Date() });
     }
+    // Removing the last outstanding reviewer can finish an open round.
+    this.completeReviewRoundIfDone(policy);
     await policy.save();
     return policy;
   }
@@ -350,6 +440,7 @@ export class PoliciesService {
     const removedFrom = policy.versions[1].version;
     const removedTo = policy.versions[policy.versions.length - 1].version;
     policy.versions = [policy.versions[0]];
+    policy.reviewRoundFor = undefined;
     if (policy.reviewFrequency) {
       policy.nextReviewDate = addReviewInterval(policy.reviewFrequency);
       policy.reviewDueNotified = false;
@@ -364,19 +455,33 @@ export class PoliciesService {
     return policy;
   }
 
+  // Hourly: once a published policy's review date arrives, opens a periodic
+  // review round (everyone on the current version reviews it again) unless
+  // one is already open, and sends the "review due" notification once.
   @Cron(CronExpression.EVERY_HOUR)
-  private async notifyDueReviews(): Promise<void> {
+  async notifyDueReviews(): Promise<void> {
     const due = await this.policyModel
-      .find({ status: 'published', nextReviewDate: { $lte: today() }, reviewDueNotified: { $ne: true } })
+      .find({
+        status: 'published',
+        nextReviewDate: { $lte: today() },
+        $or: [{ reviewDueNotified: { $ne: true } }, { reviewRoundFor: { $in: [null, ''] } }],
+      })
       .exec();
     for (const policy of due) {
-      await this.notificationService.dispatch(
-        'Policy review due',
-        `"${policy.name}" is due for review.`,
-        'policyReviewDue',
-      );
-      policy.reviewDueNotified = true;
-      await policy.save();
+      if (!policy.reviewRoundFor) {
+        this.openReviewRound(policy, 'System');
+      }
+      if (!policy.reviewDueNotified) {
+        await this.notificationService.dispatch(
+          'Policy review due',
+          `"${policy.name}" is due for review.`,
+          'policyReviewDue',
+        );
+        policy.reviewDueNotified = true;
+      }
+      // A policy with nobody to review it can't open a round; don't re-save
+      // it every hour for nothing.
+      if (policy.isModified()) await policy.save();
     }
   }
 }

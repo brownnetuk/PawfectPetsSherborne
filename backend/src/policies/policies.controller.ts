@@ -67,6 +67,14 @@ export class PoliciesController {
     return this.policiesService.signOff(id, user.id, user.name, dto.signedName);
   }
 
+  // Opens a periodic review round now -- every reviewer of the current
+  // version has to complete Policy Review again.
+  @RequirePermission('bookings.manage')
+  @Post(':id/start-review')
+  startReview(@Param('id') id: string, @CurrentUser() user: CurrentUserShape) {
+    return this.policiesService.startReview(id, user.name);
+  }
+
   @RequirePermission('bookings.manage')
   @Post(':id/remind')
   sendReminder(@Param('id') id: string, @CurrentUser() user: CurrentUserShape) {

@@ -71,7 +71,7 @@ export function RiskAssessments() {
       </Figure>
       <div className="help-cards">
         <Card title="Policies">
-          <p>Versioned documents. Publishing a version asks the chosen staff (or all) to read and sign it; <strong>Remind</strong> nudges anyone who hasn't. Only the latest version can be signed.</p>
+          <p>Versioned documents. Publishing a version asks the chosen staff (or all) to read and sign it; <strong>Remind</strong> nudges anyone who hasn't. Only the latest version can be signed. When the review date comes round, everyone is asked to review it again; once they all have, the next review date moves on. <strong>Start Review</strong> (Actions) begins that review early.</p>
         </Card>
         <Card title="Checklists">
           <p>Templates in Settings › Boarding, for boarding or day care, with a complete-by time. <strong>Auto assign</strong> adds them to every day with a matching booking. Staff tick items, add notes and sign off. A reminder goes an hour before the deadline.</p>

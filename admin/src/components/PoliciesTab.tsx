@@ -68,6 +68,13 @@ export function StaffSignOffPicker({
   );
 }
 
+// When everyone last finished reviewing the policy -- falls back to the
+// current version's publish date for policies reviewed before
+// lastReviewedAt was recorded.
+export function lastReviewedDate(policy: Policy): string | undefined {
+  return policy.lastReviewedAt ?? currentVersion(policy)?.publishedAt;
+}
+
 export function policyStatusBadge(policy: Policy): string {
   if (policy.status === 'draft') return 'draft';
   const today = new Date().toISOString().slice(0, 10);
@@ -127,7 +134,7 @@ export default function PoliciesTab() {
       case 'version':
         return current?.version ?? 0;
       case 'lastReviewed':
-        return current ? new Date(current.publishedAt).getTime() : 0;
+        return new Date(lastReviewedDate(p) ?? 0).getTime();
       case 'nextReview':
         return p.nextReviewDate ?? '';
       case 'reviewed':
@@ -282,7 +289,7 @@ export default function PoliciesTab() {
                     <td style={{ color: 'var(--muted)' }}>{p.category || '—'}</td>
                     <td>{current ? `v${current.version}` : '—'}</td>
                     <td style={{ color: 'var(--muted)' }}>
-                      {current ? new Date(current.publishedAt).toLocaleDateString('en-GB') : '—'}
+                      {lastReviewedDate(p) ? new Date(lastReviewedDate(p)!).toLocaleDateString('en-GB') : '—'}
                     </td>
                     <td style={{ color: 'var(--muted)' }}>
                       {p.nextReviewDate ? new Date(p.nextReviewDate).toLocaleDateString('en-GB') : '—'}
