@@ -7,6 +7,7 @@ import Modal from './Modal';
 import {
   currentVersion,
   policyStatusBadge,
+  lastReviewedDate,
   REVIEW_FREQUENCY_OPTIONS,
   reviewFrequencyLabel,
   StaffSignOffPicker,
@@ -40,6 +41,7 @@ export default function PolicyDetailModal({
   const [showAudit, setShowAudit] = useState(false);
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showStartReviewConfirm, setShowStartReviewConfirm] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -62,6 +64,21 @@ export default function PolicyDetailModal({
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit your review');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleStartReview() {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api.startPolicyReview(policyId);
+      setPolicy(updated);
+      setShowStartReviewConfirm(false);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to start the review');
     } finally {
       setBusy(false);
     }
@@ -109,8 +126,13 @@ export default function PolicyDetailModal({
   const mySignOff = current?.signOffs.find((s) => s.staff === staff?.id);
   const iNeedToSign = !!mySignOff && !mySignOff.signedAt;
   const anyOutstanding = current?.signOffs.some((s) => !s.signedAt) ?? false;
+  const reviewInProgress = !!policy.reviewRoundFor;
+  const canStartReview =
+    policy.status === 'published' && !reviewInProgress && (current?.signOffs.length ?? 0) > 0;
+  const lastReviewed = lastReviewedDate(policy);
 
   const menuItems = [
+    ...(canStartReview ? [{ label: 'Start Review', onClick: () => setShowStartReviewConfirm(true), disabled: busy }] : []),
     ...(anyOutstanding ? [{ label: 'Send Reminder', onClick: handleSendReminder, disabled: busy }] : []),
     { label: 'Publish New Version', onClick: () => setShowPublishVersion(true) },
     { label: 'Edit Details', onClick: () => setShowEditDetails(true) },
@@ -174,6 +196,10 @@ export default function PolicyDetailModal({
             {policy.nextReviewDate ? new Date(policy.nextReviewDate).toLocaleDateString('en-GB') : '—'}
           </div>
           <div>
+            <div style={LABEL_CAPTION_STYLE}>Last Reviewed</div>
+            {lastReviewed ? new Date(lastReviewed).toLocaleDateString('en-GB') : '—'}
+          </div>
+          <div>
             <div style={LABEL_CAPTION_STYLE}>Current Version</div>
             {current ? `v${current.version}` : '—'}
           </div>
@@ -192,7 +218,11 @@ export default function PolicyDetailModal({
               marginBottom: 16,
             }}
           >
-            <div style={LABEL_CAPTION_STYLE}>Policy Reviews for v{current.version}</div>
+            <div style={LABEL_CAPTION_STYLE}>
+              {reviewInProgress && policy.reviewRoundFor
+                ? `Review due ${new Date(policy.reviewRoundFor).toLocaleDateString('en-GB')} (v${current.version})`
+                : `Policy Reviews for v${current.version}`}
+            </div>
             {current.signOffs.map((s, i) => (
               <span key={i} style={{ fontSize: '0.85rem' }}>
                 {s.staffName}:{' '}
@@ -289,6 +319,25 @@ export default function PolicyDetailModal({
           onClose={() => setShowReviewModal(false)}
           onAgree={handleSignOff}
         />
+      )}
+
+      {showStartReviewConfirm && current && (
+        <Modal title="Start a review of this policy?" onClose={() => setShowStartReviewConfirm(false)}>
+          {error && <div className="error-banner">{error}</div>}
+          <p>
+            Everyone on v{current.version} ({current.signOffs.map((s) => s.staffName).join(', ')}) will need to
+            read it and complete Policy Review again. Their earlier reviews are kept in the audit log. Once
+            they've all reviewed it, the next review date moves on by the review frequency.
+          </p>
+          <div className="modal-actions">
+            <button className="btn btn-secondary" onClick={() => setShowStartReviewConfirm(false)} disabled={busy}>
+              Cancel
+            </button>
+            <button className="btn btn-primary" onClick={handleStartReview} disabled={busy}>
+              {busy ? 'Starting…' : 'Start Review'}
+            </button>
+          </div>
+        </Modal>
       )}
 
       {showResetConfirm && current && (

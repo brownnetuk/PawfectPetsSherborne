@@ -1309,6 +1309,8 @@ export interface PolicyVersion {
   publishedAt: string;
   publishedBy: string;
   signOffs: PolicySignOff[];
+  // Earlier review rounds of this same version (periodic reviews).
+  pastReviews?: { archivedAt: string; signOffs: PolicySignOff[] }[];
 }
 
 export interface PolicyAuditEntry {
@@ -1327,6 +1329,9 @@ export interface Policy {
   status: PolicyStatus;
   reviewFrequency?: ReviewFrequency;
   nextReviewDate?: string;
+  // Set while a periodic review round is open: the review date it covers.
+  reviewRoundFor?: string;
+  lastReviewedAt?: string;
   versions: PolicyVersion[];
   auditLog: PolicyAuditEntry[];
   createdAt: string;
