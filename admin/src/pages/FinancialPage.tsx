@@ -859,6 +859,7 @@ function BankTransfersCard() {
   const [transfers, setTransfers] = useState<BankTransfer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
+  const [editing, setEditing] = useState<BankTransfer | null>(null);
   const [deleting, setDeleting] = useState<BankTransfer | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -924,9 +925,14 @@ function BankTransfersCard() {
                 <td>{transferAccountLabel(t.toAccount)}</td>
                 <td>£{t.amount.toFixed(2)}</td>
                 <td>
-                  <button className="icon-btn icon-btn-danger" title="Delete" onClick={() => setDeleting(t)}>
-                    <TrashIcon />
-                  </button>
+                  <div style={{ display: 'flex', gap: 2 }}>
+                    <button className="icon-btn" title="Edit" onClick={() => setEditing(t)}>
+                      <PencilIcon />
+                    </button>
+                    <button className="icon-btn icon-btn-danger" title="Delete" onClick={() => setDeleting(t)}>
+                      <TrashIcon />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -939,6 +945,17 @@ function BankTransfersCard() {
           onClose={() => setShowNew(false)}
           onSaved={() => {
             setShowNew(false);
+            refresh();
+          }}
+        />
+      )}
+
+      {editing && (
+        <BankTransferModal
+          transfer={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
             refresh();
           }}
         />

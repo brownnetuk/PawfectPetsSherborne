@@ -2,21 +2,31 @@ import { useEffect, useState } from 'react';
 import * as api from '../api/client';
 import DateInput from './DateInput';
 import Modal from './Modal';
-import type { BankAccount } from '../types';
+import type { BankAccount, BankTransfer } from '../types';
 import { bankAccountTypeLabel } from '../utils/bankAccountType';
 
 interface Props {
+  // When given, the form edits this transfer instead of recording a new one.
+  transfer?: BankTransfer;
   onClose: () => void;
   onSaved: () => void;
 }
 
-export default function BankTransferModal({ onClose, onSaved }: Props) {
+function accountId(account: BankTransfer['fromAccount'] | undefined): string {
+  if (!account) return '';
+  return typeof account === 'string' ? account : account._id;
+}
+
+export default function BankTransferModal({ transfer, onClose, onSaved }: Props) {
+  const isEdit = !!transfer;
   const [accounts, setAccounts] = useState<BankAccount[] | null>(null);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [reference, setReference] = useState('');
-  const [fromAccount, setFromAccount] = useState('');
-  const [toAccount, setToAccount] = useState('');
-  const [amount, setAmount] = useState('');
+  const [date, setDate] = useState(
+    transfer ? transfer.date.slice(0, 10) : new Date().toISOString().slice(0, 10),
+  );
+  const [reference, setReference] = useState(transfer?.reference ?? '');
+  const [fromAccount, setFromAccount] = useState(accountId(transfer?.fromAccount));
+  const [toAccount, setToAccount] = useState(accountId(transfer?.toAccount));
+  const [amount, setAmount] = useState(transfer ? String(transfer.amount) : '');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,23 +47,29 @@ export default function BankTransferModal({ onClose, onSaved }: Props) {
     setSubmitting(true);
     setError(null);
     try {
-      await api.createBankTransfer({
+      const input = {
         date,
         reference: reference || undefined,
         fromAccount,
         toAccount,
         amount: Number(amount),
-      });
+      };
+      if (transfer) {
+        // Send an empty string to clear a reference that was removed.
+        await api.updateBankTransfer(transfer._id, { ...input, reference });
+      } else {
+        await api.createBankTransfer(input);
+      }
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to record this transfer');
+      setError(err instanceof Error ? err.message : isEdit ? 'Failed to save this transfer' : 'Failed to record this transfer');
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <Modal title="New Transfer" onClose={onClose}>
+    <Modal title={isEdit ? 'Edit Transfer' : 'New Transfer'} onClose={onClose}>
       {error && <div className="error-banner">{error}</div>}
       <form onSubmit={handleSubmit}>
         <div className="field-row">
@@ -118,7 +134,7 @@ export default function BankTransferModal({ onClose, onSaved }: Props) {
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={submitting || !fromAccount || !toAccount}>
-            {submitting ? 'Recording…' : 'Record Transfer'}
+            {submitting ? (isEdit ? 'Saving…' : 'Recording…') : isEdit ? 'Save Changes' : 'Record Transfer'}
           </button>
         </div>
       </form>

@@ -860,6 +860,9 @@ export interface BankTransferInput {
 export function createBankTransfer(input: BankTransferInput): Promise<BankTransfer> {
   return request('/bank-transfers', { method: 'POST', body: JSON.stringify(input) });
 }
+export function updateBankTransfer(id: string, input: BankTransferInput): Promise<BankTransfer> {
+  return request(`/bank-transfers/${id}`, { method: 'PATCH', body: JSON.stringify(input) });
+}
 export function deleteBankTransfer(id: string): Promise<void> {
   return request(`/bank-transfers/${id}`, { method: 'DELETE' });
 }

@@ -319,7 +319,7 @@ export function BankAccounts() {
       <ul>
         <li>The Bank Accounts tab shows a tile per account. Click one for its statement, pick the month, and export it.</li>
         <li>An account has a type (bank, savings or pot), sort code and account number, and a one-off <strong>opening balance and date</strong>. Setting a new opening balance re-works the balance from that date.</li>
-        <li><strong>Bank Transfers</strong> move money between your own accounts. They are not income or expenses.</li>
+        <li><strong>Bank Transfers</strong> move money between your own accounts. They are not income or expenses. Use the pencil on a transfer to change its date, reference, accounts or amount; both balances are corrected for you.</li>
         <li>Mark one account as the default in Settings › Finance; it is picked for you when adding expenses and other income.</li>
       </ul>
     </Section>
