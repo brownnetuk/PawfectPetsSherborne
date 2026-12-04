@@ -11,6 +11,7 @@ import Modal from '../components/Modal';
 import OverduePaymentModal, { invoiceBalanceDue } from '../components/OverduePaymentModal';
 import RecordPaymentModal from '../components/RecordPaymentModal';
 import RequestDepositModal from '../components/RequestDepositModal';
+import UpdateInvoicePricingModal from '../components/UpdateInvoicePricingModal';
 import ScheduleSendModal, { canScheduleSend, formatScheduledSend } from '../components/ScheduleSendModal';
 import SendPreviewModal, { customerLabel } from '../components/SendPreviewModal';
 import SortableTh from '../components/SortableTh';
@@ -275,6 +276,7 @@ function InvoicesTab() {
   const [sendPreview, setSendPreview] = useState<Invoice | null>(null);
   const [recordingPayment, setRecordingPayment] = useState<Invoice | null>(null);
   const [requestingDeposit, setRequestingDeposit] = useState<Invoice | null>(null);
+  const [repricing, setRepricing] = useState<Invoice | null>(null);
   const [linkingCalendar, setLinkingCalendar] = useState<Invoice | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [remindingOverdue, setRemindingOverdue] = useState<Invoice | null>(null);
@@ -378,6 +380,18 @@ function InvoicesTab() {
               label: cancellingScheduleId === inv._id ? 'Cancelling…' : 'Cancel Scheduled Send',
               onClick: () => handleCancelSchedule(inv),
               disabled: cancellingScheduleId === inv._id,
+            },
+          ]
+        : []),
+      // Reprices the lines with the customer's pricing overrides (asks first).
+      ...(inv.status !== 'cancelled'
+        ? [
+            {
+              label: 'Update Invoice',
+              onClick: () => {
+                setNotice(null);
+                setRepricing(inv);
+              },
             },
           ]
         : []),
@@ -798,6 +812,18 @@ function InvoicesTab() {
           onClose={() => setLinkingCalendar(null)}
           onSaved={(message) => {
             setLinkingCalendar(null);
+            setNotice(message);
+            refresh();
+          }}
+        />
+      )}
+
+      {repricing && (
+        <UpdateInvoicePricingModal
+          invoice={repricing}
+          onClose={() => setRepricing(null)}
+          onUpdated={(message) => {
+            setRepricing(null);
             setNotice(message);
             refresh();
           }}

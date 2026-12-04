@@ -161,6 +161,7 @@ export function Invoices() {
           ['Schedule Send', 'Pick a date and time. Cancelling puts it back to Draft.'],
           ['Mark as Sent', 'For an invoice given another way. Nothing is emailed.'],
           ['Request Deposit', 'Emails a deposit request for the percentage in Settings › Business Info.'],
+          ['Update Invoice', 'Reprices the lines with the customer\'s Pricing Override (Customer Defaults). It lists each line that would change, old and new price, and the new total, before you confirm. Other lines, quantities and discounts are left alone. On an invoice already sent it warns first; send it again afterwards. A paid invoice that now costs more goes back to Sent.'],
           ['Payments', 'Record money against it (next section).'],
           ['Tick Bookings', 'Tag calendar bookings to this invoice. A Draft or Scheduled invoice\'s lines follow; a sent one is flagged with the change.'],
           ['Overdue Payment', 'Sends a reminder for an unpaid invoice past its due date. Reminders also go out automatically at 2, 4, 7 and 10 days overdue (9am to 6pm), then the invoice is flagged Very Overdue with no more emails. Turn them off for one customer on Customer Defaults.'],

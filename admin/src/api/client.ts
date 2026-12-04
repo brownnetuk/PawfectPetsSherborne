@@ -537,6 +537,33 @@ export function setInvoiceBookings(
 export function rebuildInvoiceLines(id: string): Promise<Invoice> {
   return request(`/invoices/${id}/rebuild-lines`, { method: 'POST' });
 }
+// Actions › Update Invoice: the customer's pricing overrides on this invoice.
+export interface InvoicePriceChange {
+  index: number;
+  description: string;
+  quantity: number;
+  discountPercent: number;
+  from: number;
+  to: number;
+}
+export interface InvoicePricingPreview {
+  invoiceNumber: string;
+  status: string;
+  sent: boolean;
+  hasOverrides: boolean;
+  changes: InvoicePriceChange[];
+  currentTotal: number;
+  newTotal: number;
+  amountPaid: number;
+}
+export function getInvoicePricingPreview(id: string): Promise<InvoicePricingPreview> {
+  return request(`/invoices/${id}/pricing-overrides`);
+}
+export function applyInvoicePricingOverrides(
+  id: string,
+): Promise<{ invoice: Invoice; changes: InvoicePriceChange[] }> {
+  return request(`/invoices/${id}/pricing-overrides`, { method: 'POST' });
+}
 export function dismissInvoiceLineCheck(id: string): Promise<Invoice> {
   return request(`/invoices/${id}/line-check/dismiss`, { method: 'POST' });
 }
