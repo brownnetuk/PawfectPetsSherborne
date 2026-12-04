@@ -599,8 +599,12 @@ function resolveLayout(
     }
     naturalHeight.set(el.id, natural);
 
-    if (natural > el.height) {
-      zones.push({ x1: el.x, x2: el.x + el.width, shift: shift + (natural - el.height) });
+    // Anything pushed down pushes down what sits below it across its whole
+    // width too. That way a full-width element (the item table) moved by a
+    // long customer address carries the push over to the right-hand column,
+    // so Notes and the Summary card stay level.
+    if (natural > el.height || shift > 0) {
+      zones.push({ x1: el.x, x2: el.x + el.width, shift: shift + Math.max(0, natural - el.height) });
     }
   }
   // A card (rect) behind text that grew -- e.g. the "Quote to" card around a
@@ -748,12 +752,13 @@ export async function buildInvoicePdf(
   const bottomLimit = PAGE_HEIGHT - BOTTOM_MARGIN;
   const tableEl = visibleElements.find((el): el is PdfItemTableElement => el.type === 'itemTable');
   const layout = resolveLayout(doc, visibleElements, record.lineItems, vars);
+  alignBankCardWithCalendar(layout, visibleElements);
   // Cards are drawn at their resolved height, so one grown to fit its text
   // still encloses it.
   const resolved = visibleElements.map((el) => {
     const naturalHeight = layout.naturalHeight.get(el.id)!;
     return {
-      el: el.type === 'rect' ? { ...el, height: naturalHeight } : el,
+      el: el.type === 'rect' || el.type === 'bookingCalendar' ? { ...el, height: naturalHeight } : el,
       y: layout.y.get(el.id)!,
       naturalHeight,
     };
@@ -874,7 +879,7 @@ function drawBookingCalendar(doc: jsPDF, el: PdfBookingCalendarElement): void {
   let headY = el.y + CAL_TITLE_H;
   if (el.card) {
     doc.setFillColor(...hexToRgb(CREAM));
-    doc.roundedRect(el.x, el.y, el.width, bookingCalendarHeight(el), 9, 9, 'F');
+    doc.roundedRect(el.x, el.y, el.width, Math.max(el.height, bookingCalendarHeight(el)), 9, 9, 'F');
     gx = el.x + CAL_CARD_PAD;
     gw = el.width - CAL_CARD_PAD * 2;
     setPdfFont(doc, 'display', 'normal');
@@ -959,4 +964,20 @@ function injectBookingCalendar(
   const schedule = template.find((el) => el.type === 'visitTable');
   const top = schedule ? schedule.y + schedule.height + 8 : anchor.y + anchor.height + 8;
   return [...template, { ...calendar, x: anchor.x, y: top, width: Math.min(anchor.width, 200) }];
+}
+
+// The "Pay by bank transfer" card and the month calendar card beside it end
+// level: whichever finishes higher grows down to meet the other.
+function alignBankCardWithCalendar(layout: LayoutResolution, elements: PdfTemplateElement[]): void {
+  const bank = elements.find((el) => el.id === 'bank-card' && el.type === 'rect');
+  const calendar = elements.find((el) => el.type === 'bookingCalendar' && el.card);
+  if (!bank || !calendar) return;
+  const bankTop = layout.y.get(bank.id)!;
+  const calTop = layout.y.get(calendar.id)!;
+  const bankBottom = bankTop + layout.naturalHeight.get(bank.id)!;
+  const calBottom = calTop + layout.naturalHeight.get(calendar.id)!;
+  // Only when they sit side by side.
+  if (bankTop >= calBottom || calTop >= bankBottom) return;
+  if (bankBottom < calBottom) layout.naturalHeight.set(bank.id, calBottom - bankTop);
+  else layout.naturalHeight.set(calendar.id, bankBottom - calTop);
 }
