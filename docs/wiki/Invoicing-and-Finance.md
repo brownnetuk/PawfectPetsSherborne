@@ -87,5 +87,6 @@ Expense categories, vendors, payment methods and bank accounts are set up in **S
 | --- | --- |
 | P/L | Income (payments net of charges, minus credit notes) against expenses, per month |
 | Expense Summary by Category | Totals per category, with drill-down |
+| Income by Category | Income per product (payments split across the paid invoice's lines, minus credit notes, plus other income), with drill-down |
 | Income Summary by Customer | Income per customer, with drill-down |
 | Income | Invoices due in a Date From / Date To range, with a drafts toggle |

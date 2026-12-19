@@ -340,6 +340,7 @@ export function Reports() {
         rows={[
           ['P/L', 'Income (payments net of charges, plus other income, minus credit notes) against expenses, per month.'],
           ['Expense Summary by Category', 'Totals per category for a date range. Click a category for its expenses.'],
+          ['Income by Category', 'Income per product for a date range. Each payment is split across the products on the invoice it paid, credit notes are taken off the same way, and other income has its own line. Click an amount to see what makes it up.'],
           ['Income Summary by Customer', 'Income per customer for a date range. Click a customer to see what makes it up.'],
           ['Income', 'Invoices due between Date From and Date To, with a toggle to include drafts.'],
         ]}
