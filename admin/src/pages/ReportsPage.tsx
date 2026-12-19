@@ -9,7 +9,16 @@ import { invoiceBalanceDue } from '../components/OverduePaymentModal';
 import { customerLabel } from '../components/SendPreviewModal';
 import SortableTh from '../components/SortableTh';
 import ViewExpenseModal from '../components/ViewExpenseModal';
-import type { CreditNote, Expense, ExpenseCategoryTotal, IncomeExpenseMonth, Invoice, OtherIncome, Payment } from '../types';
+import type {
+  CreditNote,
+  Expense,
+  ExpenseCategoryTotal,
+  IncomeExpenseMonth,
+  Invoice,
+  LineItem,
+  OtherIncome,
+  Payment,
+} from '../types';
 import {
   REPORT_RANGE_LABELS,
   type ReportRangePreset,
@@ -17,11 +26,12 @@ import {
   reportRange,
 } from '../utils/reportDateRange';
 
-type Tab = 'pl' | 'expensesByCategory' | 'incomeByCustomer' | 'income';
+type Tab = 'pl' | 'expensesByCategory' | 'incomeByCategory' | 'incomeByCustomer' | 'income';
 
 const TAB_LABELS: Record<Tab, string> = {
   pl: 'P/L',
   expensesByCategory: 'Expense Summary by Category',
+  incomeByCategory: 'Income by Category',
   incomeByCustomer: 'Income Summary by Customer',
   income: 'Income',
 };
@@ -36,7 +46,7 @@ export default function ReportsPage() {
       </div>
 
       <div className="tabs">
-        {(['pl', 'expensesByCategory', 'incomeByCustomer', 'income'] as Tab[]).map((t) => (
+        {(['pl', 'expensesByCategory', 'incomeByCategory', 'incomeByCustomer', 'income'] as Tab[]).map((t) => (
           <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
             {TAB_LABELS[t]}
           </button>
@@ -45,6 +55,7 @@ export default function ReportsPage() {
 
       {tab === 'pl' && <ProfitAndLossReport />}
       {tab === 'expensesByCategory' && <ExpenseSummaryByCategoryReport />}
+      {tab === 'incomeByCategory' && <IncomeByCategoryReport />}
       {tab === 'incomeByCustomer' && <IncomeSummaryByCustomerReport />}
       {tab === 'income' && <InvoicesDueReport />}
     </div>
@@ -524,6 +535,262 @@ function IncomeSummaryByCustomerReport() {
               <tr style={{ fontWeight: 700 }}>
                 <td colSpan={3}>Total</td>
                 <td>£{selected.net.toFixed(2)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const UNCATEGORISED = 'Uncategorised';
+const OTHER_INCOME = 'Other income (not from a customer)';
+const UNLINKED_CREDITS = 'Credit notes (not against an invoice)';
+
+type IncomeCategorySortKey = 'category' | 'total';
+type CategoryIncomeLine = {
+  key: string;
+  date: string;
+  kind: 'Payment' | 'Credit Note' | 'Other Income';
+  reference: string;
+  invoiceId?: string;
+  customerId?: string;
+  customer: string;
+  amount: number;
+};
+
+function lineValue(l: LineItem): number {
+  return l.quantity * l.unitPrice * (1 - (l.discountPercent ?? 0) / 100);
+}
+
+// Splits an amount across an invoice's lines in proportion to what each line
+// is worth, grouping lines by their product (the line's description). Lines
+// worth nothing or less are left out of the split, since the amount paid
+// already reflects them.
+function splitAcrossLines(invoice: Invoice | undefined, amount: number): [string, number][] {
+  if (!invoice) return [[UNCATEGORISED, amount]];
+  const values = new Map<string, number>();
+  for (const l of invoice.lineItems ?? []) {
+    const v = lineValue(l);
+    if (!(v > 0)) continue;
+    const name = l.description?.trim() || UNCATEGORISED;
+    values.set(name, (values.get(name) ?? 0) + v);
+  }
+  const sum = [...values.values()].reduce((a, b) => a + b, 0);
+  if (sum <= 0) return [[UNCATEGORISED, amount]];
+  return [...values].map(([name, v]) => [name, (amount * v) / sum]);
+}
+
+function signedMoney(amount: number): string {
+  return amount < 0 ? `−£${(-amount).toFixed(2)}` : `£${amount.toFixed(2)}`;
+}
+
+// Income per product over a chosen date range, on the same basis as Income
+// Summary by Customer: payments received minus credit notes issued, plus
+// other income. A payment is shared across the lines of the invoice it paid
+// in proportion to each line's value, and a credit note against an invoice is
+// taken off that invoice's products the same way, so the grand total matches
+// the customer report.
+function IncomeByCategoryReport() {
+  const [payments, setPayments] = useState<Payment[] | null>(null);
+  const [invoices, setInvoices] = useState<Invoice[] | null>(null);
+  const [creditNotes, setCreditNotes] = useState<CreditNote[] | null>(null);
+  const [otherIncome, setOtherIncome] = useState<OtherIncome[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [range, setRange] = useState(() => reportRange('thisYear'));
+  const [sortKey, setSortKey] = useState<IncomeCategorySortKey>('category');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
+  const [category, setCategory] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([api.listPayments(), api.listInvoices(), api.listCreditNotes(), api.listOtherIncome()])
+      .then(([p, i, c, o]) => {
+        setPayments(p);
+        setInvoices(i);
+        setCreditNotes(c);
+        setOtherIncome(o);
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load the report'));
+  }, []);
+
+  function toggleSort(key: IncomeCategorySortKey) {
+    if (key === sortKey) setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
+    else {
+      setSortKey(key);
+      setSortDir(key === 'total' ? 'desc' : 'asc');
+    }
+  }
+
+  const { categories, linesByCategory } = useMemo(() => {
+    const invoiceById = new Map((invoices ?? []).map((inv) => [inv._id, inv]));
+    const totals = new Map<string, number>();
+    const lines = new Map<string, CategoryIncomeLine[]>();
+    const add = (name: string, line: CategoryIncomeLine) => {
+      totals.set(name, (totals.get(name) ?? 0) + line.amount);
+      if (!lines.has(name)) lines.set(name, []);
+      lines.get(name)!.push(line);
+    };
+    const customerOf = (inv: Invoice | undefined) => ({
+      customerId: inv ? (refId(inv.customer) ?? undefined) : undefined,
+      customer: inv && typeof inv.customer !== 'string' ? customerLabel(inv.customer) : 'Unknown customer',
+    });
+
+    for (const p of payments ?? []) {
+      if (!inDateRange(p.date, range.from, range.to)) continue;
+      const invoiceId = refId(p.invoice);
+      const inv = invoiceId ? invoiceById.get(invoiceId) : undefined;
+      for (const [name, amount] of splitAcrossLines(inv, p.amount)) {
+        add(name, {
+          key: `${p._id}:${name}`,
+          date: p.date,
+          kind: 'Payment',
+          reference: inv ? `${p.paymentId} · ${inv.invoiceNumber}` : p.paymentId,
+          invoiceId: inv?._id,
+          ...customerOf(inv),
+          amount,
+        });
+      }
+    }
+    for (const c of creditNotes ?? []) {
+      if (!inDateRange(c.date, range.from, range.to)) continue;
+      const invoiceId = refId(c.invoice);
+      const inv = invoiceId ? invoiceById.get(invoiceId) : undefined;
+      const customer = {
+        customerId: refId(c.customer) ?? undefined,
+        customer: typeof c.customer === 'string' ? 'Unknown customer' : c.customer.name,
+      };
+      const split: [string, number][] = inv ? splitAcrossLines(inv, -c.amount) : [[UNLINKED_CREDITS, -c.amount]];
+      for (const [name, amount] of split) {
+        add(name, {
+          key: `${c._id}:${name}`,
+          date: c.date,
+          kind: 'Credit Note',
+          reference: inv ? `${c.creditNoteNumber} · ${inv.invoiceNumber}` : c.creditNoteNumber,
+          invoiceId: inv?._id,
+          ...customer,
+          amount,
+        });
+      }
+    }
+    for (const o of otherIncome ?? []) {
+      if (!inDateRange(o.date, range.from, range.to)) continue;
+      add(OTHER_INCOME, {
+        key: o._id,
+        date: o.date,
+        kind: 'Other Income',
+        reference: o.description || '—',
+        customer: o.receivedFrom || '—',
+        amount: o.amount,
+      });
+    }
+    for (const l of lines.values()) l.sort((a, b) => a.date.localeCompare(b.date));
+
+    const sign = sortDir === 'asc' ? 1 : -1;
+    const rows: ExpenseCategoryTotal[] = [...totals].map(([c, total]) => ({ category: c, total }));
+    rows.sort((a, b) => (sortKey === 'total' ? sign * (a.total - b.total) : sign * a.category.localeCompare(b.category)));
+    return { categories: rows, linesByCategory: lines };
+  }, [payments, invoices, creditNotes, otherIncome, range, sortKey, sortDir]);
+
+  const loaded = payments && invoices && creditNotes && otherIncome;
+  const total = categories.reduce((sum, c) => sum + c.total, 0);
+  const chartData = categories.filter((c) => c.total > 0).sort((a, b) => b.total - a.total);
+  const selectedLines = category ? (linesByCategory.get(category) ?? []) : [];
+  const selectedTotal = selectedLines.reduce((sum, l) => sum + l.amount, 0);
+
+  return (
+    <div>
+      <div className="card">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+          <div>
+            <h2 style={{ marginBottom: 2 }}>Income by Category</h2>
+            <p style={{ color: 'var(--muted)', fontSize: '0.85rem', margin: 0 }}>{rangeLabel(range)}</p>
+            <p style={{ color: 'var(--muted)', fontSize: '0.85rem', margin: 0 }}>
+              Payments received, split across the products on the invoice they paid, minus credit notes issued.
+            </p>
+          </div>
+          <ReportDateRangePicker
+            range={range}
+            onChange={(next) => {
+              setRange(next);
+              setCategory(null);
+            }}
+          />
+        </div>
+        {error && <div className="error-banner">{error}</div>}
+        {!loaded && !error && <div className="empty-state">Loading…</div>}
+        {loaded && categories.length === 0 && <div className="empty-state">No income recorded in this period.</div>}
+        {chartData.length > 0 && <ExpensesByCategoryChart data={chartData} color="var(--accent)" />}
+      </div>
+
+      {categories.length > 0 && !category && (
+        <div className="card" style={{ padding: 0 }}>
+          <table>
+            <thead>
+              <tr>
+                <SortableTh label="Category" sortKey="category" activeKey={sortKey} dir={sortDir} onSort={toggleSort} />
+                <SortableTh label="Amount" sortKey="total" activeKey={sortKey} dir={sortDir} onSort={toggleSort} />
+                <th>% of Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {categories.map((c) => (
+                <tr key={c.category}>
+                  <td>{c.category}</td>
+                  <td>
+                    <button
+                      className="btn-link"
+                      style={{ color: 'var(--accent)', fontSize: 'inherit' }}
+                      title={`Show the income behind ${c.category}`}
+                      onClick={() => setCategory(c.category)}
+                    >
+                      {signedMoney(c.total)}
+                    </button>
+                  </td>
+                  <td>{total > 0 ? `${((c.total / total) * 100).toFixed(1)}%` : '—'}</td>
+                </tr>
+              ))}
+              <tr style={{ fontWeight: 700 }}>
+                <td>Total</td>
+                <td>{signedMoney(total)}</td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {category && (
+        <div className="card" style={{ padding: 0 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '14px 16px' }}>
+            <h3 style={{ margin: 0 }}>{category}</h3>
+            <button className="btn btn-secondary btn-sm" onClick={() => setCategory(null)}>
+              Back to summary
+            </button>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Type</th>
+                <th>Reference</th>
+                <th>{category === OTHER_INCOME ? 'Received From' : 'Customer'}</th>
+                <th>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {selectedLines.map((l) => (
+                <tr key={l.key}>
+                  <td>{new Date(l.date).toLocaleDateString('en-GB')}</td>
+                  <td>{l.kind}</td>
+                  <td>{l.invoiceId ? <Link to={`/invoices?view=${l.invoiceId}`}>{l.reference}</Link> : l.reference}</td>
+                  <td>{l.customerId ? <Link to={`/customers/${l.customerId}`}>{l.customer}</Link> : l.customer}</td>
+                  <td>{signedMoney(l.amount)}</td>
+                </tr>
+              ))}
+              <tr style={{ fontWeight: 700 }}>
+                <td colSpan={4}>Total</td>
+                <td>{signedMoney(selectedTotal)}</td>
               </tr>
             </tbody>
           </table>
