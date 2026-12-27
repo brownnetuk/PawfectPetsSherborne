@@ -650,7 +650,7 @@ function resolveLayout(
       const rows = measureTableRows(doc, lineItems, el.width);
       natural = Math.max(el.height, TABLE_HEADER_HEIGHT + rows.reduce((sum, r) => sum + r.height, 0));
     } else if (el.type === 'visitTable') {
-      natural = Math.max(el.height, visitTableHeight(el));
+      natural = Math.max(el.height, visitTableHeight(doc, el));
     } else if (el.type === 'bookingCalendar') {
       natural = Math.max(el.height, bookingCalendarHeight(el));
     }
@@ -717,12 +717,34 @@ function resolveLayout(
 const VISIT_TITLE_H = 14;
 const VISIT_ROW_H = 18;
 const VISIT_GRID_ROW_H = 15;
+const VISIT_LINE_H = 10;
 const VISIT_LABEL_W = 70;
+function visitGridLayout(
+  doc: jsPDF,
+  el: PdfVisitTableElement,
+): { colX: number[]; colW: number[]; rows: { lines: string[][]; height: number }[] } {
+  const cols = el.columns ?? [];
+  // The date gets the widest share; the last column (the visits, or the
+  // collection) takes what's left and wraps onto a second line if needed.
+  const shares = cols.length === 3 ? [0.36, 0.24, 0.4] : cols.map(() => 1 / Math.max(1, cols.length));
+  const colW = shares.map((s) => el.width * s);
+  const colX = colW.map((_, i) => el.x + colW.slice(0, i).reduce((a, b) => a + b, 0));
+  doc.setFontSize(8.5);
+  const rows = el.rows.map((cells) => {
+    const lines = cells.map((cell, i) => {
+      setPdfFont(doc, 'body', i === 0 ? 'bold' : 'normal');
+      return doc.splitTextToSize(cell, Math.max(10, (colW[i] ?? el.width) - 6)) as string[];
+    });
+    const most = Math.max(1, ...lines.map((l) => l.length));
+    return { lines, height: VISIT_GRID_ROW_H + (most - 1) * VISIT_LINE_H };
+  });
+  return { colX, colW, rows };
+}
 // The day-by-day table keeps a little space under its last row.
-function visitTableHeight(el: PdfVisitTableElement): number {
-  return el.columns?.length
-    ? VISIT_TITLE_H + (el.rows.length + 1) * VISIT_GRID_ROW_H + 10
-    : VISIT_TITLE_H + el.rows.length * VISIT_ROW_H;
+function visitTableHeight(doc: jsPDF, el: PdfVisitTableElement): number {
+  if (!el.columns?.length) return VISIT_TITLE_H + el.rows.length * VISIT_ROW_H;
+  const { rows } = visitGridLayout(doc, el);
+  return VISIT_TITLE_H + VISIT_GRID_ROW_H + rows.reduce((sum, r) => sum + r.height, 0) + 10;
 }
 function drawVisitTable(doc: jsPDF, el: PdfVisitTableElement): void {
   setPdfFont(doc, 'body', 'bold');
@@ -733,24 +755,22 @@ function drawVisitTable(doc: jsPDF, el: PdfVisitTableElement): void {
   doc.setDrawColor(...hexToRgb(BORDER));
   doc.setLineWidth(0.75);
   if (el.columns?.length) {
-    // First column (the date) gets 40%, the rest share what's left.
-    const firstW = el.width * 0.4;
-    const restW = (el.width - firstW) / Math.max(1, el.columns.length - 1);
-    const colX = el.columns.map((_, i) => el.x + (i === 0 ? 0 : firstW + (i - 1) * restW));
+    const { colX, rows } = visitGridLayout(doc, el);
     setPdfFont(doc, 'body', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(...hexToRgb(MUTED));
     el.columns.forEach((c, i) => doc.text(c, colX[i], tableY + 10));
     doc.line(el.x, tableY + VISIT_GRID_ROW_H, el.x + el.width, tableY + VISIT_GRID_ROW_H);
-    el.rows.forEach((cells, r) => {
-      const ry = tableY + (r + 1) * VISIT_GRID_ROW_H;
+    let ry = tableY + VISIT_GRID_ROW_H;
+    rows.forEach((row) => {
       doc.setFontSize(8.5);
-      cells.forEach((cell, i) => {
+      row.lines.forEach((lines, i) => {
         setPdfFont(doc, 'body', i === 0 ? 'bold' : 'normal');
         doc.setTextColor(...hexToRgb(INK));
-        doc.text(cell, colX[i], ry + 10.5);
+        lines.forEach((line, l) => doc.text(line, colX[i], ry + 10.5 + l * VISIT_LINE_H));
       });
-      doc.line(el.x, ry + VISIT_GRID_ROW_H, el.x + el.width, ry + VISIT_GRID_ROW_H);
+      ry += row.height;
+      doc.line(el.x, ry, el.x + el.width, ry);
     });
     return;
   }
@@ -790,7 +810,8 @@ function injectVisitSchedule(template: PdfTemplateElement[], record: Invoice | Q
       type: 'visitTable',
       x: anchor.x,
       y: anchor.y + anchor.height + 8,
-      width: 280,
+      // Inside the notes column, so it never runs under the Summary card.
+      width: Math.min(anchor.width, 280),
       // Deliberately smaller than the drawn size -- the layout resolver's
       // natural-height overflow is what pushes everything below down.
       height: 12,
