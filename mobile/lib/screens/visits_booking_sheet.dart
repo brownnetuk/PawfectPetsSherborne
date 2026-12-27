@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../api/api_client.dart';
 import '../api/repository.dart';
+import '../models/annual_leave.dart';
 import '../models/bank_holiday.dart';
 import '../models/customer.dart';
 import '../models/day_booking.dart';
@@ -11,8 +12,11 @@ import '../models/product.dart';
 import '../models/visit_mapping.dart';
 import '../theme.dart';
 import '../utils/customer_pricing.dart';
+import '../utils/day_picks.dart';
 import '../utils/travel_lines.dart';
 import '../utils/visit_plan.dart';
+import '../widgets/day_picker_calendar.dart';
+import '../widgets/day_picks_table.dart';
 
 /// Books "Visits" across a date range, mirroring the admin New Booking modal:
 /// for each day in the range it looks up the product from the Visits mapping
@@ -57,6 +61,54 @@ class _VisitsBookingSheetState extends State<VisitsBookingSheet> {
   String? _error;
   String? _result;
 
+  // "Show calendar": pick separate days (gaps allowed), each with its own
+  // visits, length and AM/PM -- the product is picked per day. While it's
+  // open the start/end date rows are hidden and the picks are what's booked.
+  bool _calendarOpen = false;
+  final List<VisitDayPick> _picks = [];
+  List<AnnualLeave> _annualLeave = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    context.read<Repository>().listAnnualLeave().then((l) {
+      if (mounted) setState(() => _annualLeave = l);
+    }).catchError((_) {});
+  }
+
+  void _toggleCalendar() => setState(() {
+        _calendarOpen = !_calendarOpen;
+        // Opening it with the range already filled in starts from those days.
+        if (_calendarOpen && _picks.isEmpty) {
+          _picks.addAll(visitPicksFromRange(
+            start: _startDate,
+            end: _endDate,
+            visitsPerDay: _visitsPerDay,
+            visitsFirstDay: _sameDay ? _visitsPerDay : _visitsFirstDay,
+            visitsLastDay: _sameDay ? _visitsPerDay : _visitsLastDay,
+            duration: _visitDuration,
+            amPmFirstDay: _amPmFirstDay,
+            amPmLastDay: _amPmLastDay,
+          ));
+        }
+      });
+
+  // New days take the form's "visits per day" and "visit length".
+  void _changePickedDays(Set<String> keys) => setState(() {
+        _picks.removeWhere((p) => !keys.contains(p.key));
+        final have = _picks.map((p) => p.key).toSet();
+        for (final k in keys) {
+          if (!have.contains(k)) {
+            _picks.add(VisitDayPick(date: DateTime.parse(k), visits: _visitsPerDay, duration: _visitDuration));
+          }
+        }
+      });
+
+  String? _blockedReason(DateTime day) {
+    final leave = annualLeaveOn(day, _annualLeave);
+    return leave == null ? null : '${_dateFmt.format(day)} is Annual Leave (${leave.name}). Bookings are blocked on that day.';
+  }
+
   final _dateFmt = DateFormat('d MMM yyyy');
 
   // A same-day booking has no separate first/end day -- the sheet hides those
@@ -100,8 +152,9 @@ class _VisitsBookingSheetState extends State<VisitsBookingSheet> {
 
   Future<void> _submit() async {
     final custId = _customerId;
-    final start = _startDate;
-    final end = _endDate;
+    final sortedPicks = [..._picks]..sort((a, b) => a.date.compareTo(b.date));
+    final start = _calendarOpen ? sortedPicks.firstOrNull?.date : _startDate;
+    final end = _calendarOpen ? sortedPicks.lastOrNull?.date : _endDate;
     setState(() => _error = null);
     if (custId == null) {
       setState(() => _error = 'Choose a customer.');
@@ -112,8 +165,17 @@ class _VisitsBookingSheetState extends State<VisitsBookingSheet> {
       return;
     }
     if (start == null || end == null) {
-      setState(() => _error = 'Choose a start and end date.');
+      setState(() => _error = _calendarOpen ? 'Pick at least one day on the calendar.' : 'Choose a start and end date.');
       return;
+    }
+    if (_calendarOpen) {
+      for (final p in sortedPicks) {
+        final reason = _blockedReason(p.date);
+        if (reason != null) {
+          setState(() => _error = reason);
+          return;
+        }
+      }
     }
     if (end.isBefore(start)) {
       setState(() => _error = 'End date must be on or after the start date.');
@@ -122,7 +184,9 @@ class _VisitsBookingSheetState extends State<VisitsBookingSheet> {
 
     // The day-by-day product plan (shared across selected animals), including
     // the AM/PM override for a single-visit first/last day.
-    final result = buildVisitPlan(
+    final result = _calendarOpen
+        ? buildVisitPlanFromPicks(sortedPicks, widget.visitMapping, widget.bankHolidays)
+        : buildVisitPlan(
       start: start,
       end: end,
       visitsPerDay: _visitsPerDay,
@@ -668,6 +732,25 @@ class _VisitsBookingSheetState extends State<VisitsBookingSheet> {
                 ],
               ),
               const SizedBox(height: 12),
+              CalendarToggleButton(open: _calendarOpen, onPressed: _toggleCalendar),
+              const SizedBox(height: 12),
+              if (_calendarOpen) ...[
+                DayPickerCalendar(
+                  selected: _picks.map((p) => p.key).toSet(),
+                  onChanged: _changePickedDays,
+                  bankHolidays: widget.bankHolidays,
+                  blockedReason: _blockedReason,
+                ),
+                VisitPicksTable(
+                  picks: _picks,
+                  onChanged: () => setState(() {}),
+                  onRemove: (p) => setState(() => _picks.remove(p)),
+                  onClear: () => setState(_picks.clear),
+                  mapping: widget.visitMapping,
+                  bankHolidays: widget.bankHolidays,
+                  products: widget.products,
+                ),
+              ] else ...[
               Row(
                 children: [
                   Expanded(child: _dateField('Start date', _startDate, () => _pickDate(isStart: true))),
@@ -694,6 +777,7 @@ class _VisitsBookingSheetState extends State<VisitsBookingSheet> {
                   ],
                 ],
               ),
+              ],
               const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
@@ -773,4 +857,6 @@ extension _FirstOrNull<E> on Iterable<E> {
     final it = iterator;
     return it.moveNext() ? it.current : null;
   }
+
+  E? get lastOrNull => isEmpty ? null : last;
 }

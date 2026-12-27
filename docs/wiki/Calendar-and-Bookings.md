@@ -31,6 +31,8 @@ The **Calendar** (admin `/bookings`, staff app **Bookings** tab) shows walks, vi
 
 On a quote the picked days are saved with its plan (`visitPlan.days` / `dayCarePlan.days`), booked exactly as picked when the customer accepts, and listed day by day (Date / Time / Visits, or Date / Drop off / Collection) on the quote, its PDF and the invoice it becomes. A date-range Visits quote is listed the same way.
 
+**Staff app:** New booking (Visits) and Create Quote (Visits and Day Care) have the same **Show calendar** button. Tap days to add or remove them; press and hold a day to add every day since the last one tapped. Each picked day gets a row with its visits, duration and AM/PM (or Drop off / Collection for Day Care) and the product picked for it. The staff app's Boarding & Day Care "New booking" screen still books one day or one stay at a time.
+
 If a product isn't available on that kind of day (weekday, weekend or bank holiday), you get a warning first. Bank holidays and annual leave are set in Settings > Invoice/Quotes.
 
 Visit prices come from **Settings > Bookings > Visits**, which maps 1 or 2 visits on a weekday, weekend or bank holiday to a product.

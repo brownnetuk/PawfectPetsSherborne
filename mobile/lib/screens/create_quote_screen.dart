@@ -11,9 +11,12 @@ import '../models/product.dart';
 import '../models/quote.dart';
 import '../models/visit_mapping.dart';
 import '../utils/customer_pricing.dart';
+import '../utils/day_picks.dart';
 import '../utils/travel_lines.dart';
 import '../utils/visit_plan.dart';
 import '../widgets/brand.dart';
+import '../widgets/day_picker_calendar.dart';
+import '../widgets/day_picks_table.dart';
 
 class _FormData {
   final List<Product> products;
@@ -77,6 +80,11 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
   int _visitsLastDay = 1;
   String? _visitError;
   String? _visitInfo;
+  // "Show calendar": separate days (gaps allowed), each with its own visits,
+  // length and AM/PM. Saved on the quote's visit plan as `days`, so
+  // accepting it books exactly those days -- as in the admin quote form.
+  bool _visitCalendarOpen = false;
+  final List<VisitDayPick> _visitPicks = [];
 
   // "Day Care" toggle: a single day's drop off/collection, resolved to the
   // Half/Full Day product -- mirrors the admin quote form's Day Care section.
@@ -89,6 +97,10 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
   TimeOfDay? _collectionTime;
   String? _dayCareError;
   String? _dayCareInfo;
+  // "Show calendar" for Day Care: several days, each with its own drop off /
+  // collection AM/PM (the times are shared). Saved as `dayCarePlan.days`.
+  bool _dayCareCalendarOpen = false;
+  final List<DayCareDayPick> _dayCarePicks = [];
 
   // "Boarding" toggle: a stay's date range + drop off/pick up times, priced by
   // the backend boarding-plan endpoint -- mirrors the admin's Boarding section.
@@ -276,6 +288,54 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
     }
   }
 
+  void _toggleVisitCalendar() => setState(() {
+        _visitCalendarOpen = !_visitCalendarOpen;
+        if (_visitCalendarOpen && _visitPicks.isEmpty) {
+          _visitPicks.addAll(visitPicksFromRange(
+            start: _visitStart,
+            end: _visitEnd,
+            visitsPerDay: _visitsPerDay,
+            visitsFirstDay: _visitsFirstDay,
+            visitsLastDay: _visitsLastDay,
+            duration: _visitDuration,
+          ));
+        }
+      });
+
+  // New days take the section's "visits per day" and "visit length".
+  void _changeVisitDays(Set<String> keys) => setState(() {
+        _visitPicks.removeWhere((p) => !keys.contains(p.key));
+        final have = _visitPicks.map((p) => p.key).toSet();
+        for (final k in keys) {
+          if (!have.contains(k)) {
+            _visitPicks.add(VisitDayPick(date: DateTime.parse(k), visits: _visitsPerDay, duration: _visitDuration));
+          }
+        }
+      });
+
+  void _toggleDayCareCalendar() => setState(() {
+        _dayCareCalendarOpen = !_dayCareCalendarOpen;
+        if (_dayCareCalendarOpen && _dayCarePicks.isEmpty && _dayCareDate != null) {
+          _dayCarePicks.add(DayCareDayPick(
+              date: _dayCareDate!, dropOffPeriod: _dropOffPeriod, collectionPeriod: _collectionPeriod));
+        }
+      });
+
+  // New days take the section's Drop off / Collection choice.
+  void _changeDayCareDays(Set<String> keys) => setState(() {
+        _dayCarePicks.removeWhere((p) => !keys.contains(p.key));
+        final have = _dayCarePicks.map((p) => p.key).toSet();
+        for (final k in keys) {
+          if (!have.contains(k)) {
+            _dayCarePicks.add(DayCareDayPick(
+                date: DateTime.parse(k), dropOffPeriod: _dropOffPeriod, collectionPeriod: _collectionPeriod));
+          }
+        }
+      });
+
+  List<VisitDayPick> get _sortedVisitPicks => [..._visitPicks]..sort((a, b) => a.date.compareTo(b.date));
+  List<DayCareDayPick> get _sortedDayCarePicks => [..._dayCarePicks]..sort((a, b) => a.date.compareTo(b.date));
+
   // Runs the same Visits-mapping plan the Bookings page uses and merges the
   // aggregated products (summed across every selected animal and day) into the
   // line items, keeping anything already typed.
@@ -288,15 +348,21 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
       setState(() => _visitError = 'Choose at least one animal.');
       return;
     }
-    if (_visitStart == null || _visitEnd == null) {
+    if (_visitCalendarOpen && _visitPicks.isEmpty) {
+      setState(() => _visitError = 'Pick at least one day on the calendar.');
+      return;
+    }
+    if (!_visitCalendarOpen && (_visitStart == null || _visitEnd == null)) {
       setState(() => _visitError = 'Choose a start and end date.');
       return;
     }
-    if (_visitEnd!.isBefore(_visitStart!)) {
+    if (!_visitCalendarOpen && _visitEnd!.isBefore(_visitStart!)) {
       setState(() => _visitError = 'End date must be on or after the start date.');
       return;
     }
-    final result = buildVisitPlan(
+    final result = _visitCalendarOpen
+        ? buildVisitPlanFromPicks(_visitPicks, data.visitMapping, data.bankHolidays)
+        : buildVisitPlan(
       start: _visitStart!,
       end: _visitEnd!,
       visitsPerDay: _visitsPerDay,
@@ -368,6 +434,27 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
     });
     if (_dayCareAnimalIds.isEmpty) {
       setState(() => _dayCareError = 'Choose at least one animal.');
+      return;
+    }
+    if (_dayCareCalendarOpen) {
+      if (_dayCarePicks.isEmpty || _dropOffTime == null || _collectionTime == null) {
+        setState(() => _dayCareError = 'Pick at least one day on the calendar, and choose both a drop off and collection time.');
+        return;
+      }
+      final byProduct = <String, int>{};
+      for (final day in _dayCarePicks) {
+        final productId = dayCareProductForPick(data.visitMapping, day);
+        if (productId == null) {
+          setState(() => _dayCareError =
+              'No product is configured in Settings > Bookings > Day Care for: ${day.isFullDay ? 'Full Day' : 'Half Day'}.');
+          return;
+        }
+        byProduct[productId] = (byProduct[productId] ?? 0) + _dayCareAnimalIds.length;
+      }
+      setState(() {
+        _mergeProductsIntoItems(byProduct, data.products);
+        _dayCareInfo = 'Added to line items.';
+      });
       return;
     }
     if (_dayCareDate == null || _dropOffTime == null || _collectionTime == null) {
@@ -513,6 +600,24 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          CalendarToggleButton(open: _visitCalendarOpen, onPressed: _toggleVisitCalendar),
+          const SizedBox(height: 8),
+          if (_visitCalendarOpen) ...[
+            DayPickerCalendar(
+              selected: _visitPicks.map((p) => p.key).toSet(),
+              onChanged: _changeVisitDays,
+              bankHolidays: data.bankHolidays,
+            ),
+            VisitPicksTable(
+              picks: _visitPicks,
+              onChanged: () => setState(() {}),
+              onRemove: (p) => setState(() => _visitPicks.remove(p)),
+              onClear: () => setState(_visitPicks.clear),
+              mapping: data.visitMapping,
+              bankHolidays: data.bankHolidays,
+              products: data.products,
+            ),
+          ] else ...[
           Row(
             children: [
               Expanded(child: _visitDateField('Start date', _visitStart, () => _pickVisitDate(isStart: true))),
@@ -528,6 +633,7 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
               Expanded(child: _visitsCountDropdown('Visits, last', _visitsLastDay, (v) => setState(() => _visitsLastDay = v))),
             ],
           ),
+          ],
           if (_visitError != null) ...[
             const SizedBox(height: 8),
             Text(_visitError!, style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
@@ -591,7 +697,7 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Day Care'),
-          subtitle: const Text("Auto-populate line items from a single day's drop off/collection"),
+          subtitle: const Text('Auto-populate line items from the drop off/collection'),
           value: _showDayCare,
           onChanged: _enableDayCare,
         ),
@@ -599,7 +705,24 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
           Text('Animals', style: TextStyle(color: Colors.grey.shade700, fontSize: 12, fontWeight: FontWeight.w600)),
           ..._animalChecklist(data, _dayCareAnimalIds),
           const SizedBox(height: 8),
-          _visitDateField('Date', _dayCareDate, () => _pickDay(_dayCareDate, (d) => _dayCareDate = d)),
+          CalendarToggleButton(open: _dayCareCalendarOpen, onPressed: _toggleDayCareCalendar),
+          const SizedBox(height: 8),
+          if (_dayCareCalendarOpen) ...[
+            DayPickerCalendar(
+              selected: _dayCarePicks.map((p) => p.key).toSet(),
+              onChanged: _changeDayCareDays,
+              bankHolidays: data.bankHolidays,
+            ),
+            DayCarePicksTable(
+              picks: _dayCarePicks,
+              onChanged: () => setState(() {}),
+              onRemove: (p) => setState(() => _dayCarePicks.remove(p)),
+              onClear: () => setState(_dayCarePicks.clear),
+              mapping: data.visitMapping,
+              products: data.products,
+            ),
+          ] else
+            _visitDateField('Date', _dayCareDate, () => _pickDay(_dayCareDate, (d) => _dayCareDate = d)),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -863,7 +986,21 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
       // toggle on, all three are omitted (not nulled) so an edit here can't
       // wipe a plan saved elsewhere.
       Map<String, dynamic>? visitPlan;
-      if (_showVisits &&
+      final visitDays = _sortedVisitPicks;
+      final careDays = _sortedDayCarePicks;
+      if (_showVisits && _visitCalendarOpen && _visitAnimalIds.isNotEmpty && visitDays.isNotEmpty) {
+        visitPlan = {
+          'animals': _visitAnimalIds.toList(),
+          'startDate': visitDays.first.key,
+          'endDate': visitDays.last.key,
+          'visitsPerDay': '$_visitsPerDay',
+          'visitsFirstDay': '${visitDays.first.visits}',
+          'visitsLastDay': '${visitDays.last.visits}',
+          'visitDuration': _visitDuration,
+          'days': visitDays.map((d) => d.toJson()).toList(),
+        };
+      } else if (_showVisits &&
+          !_visitCalendarOpen &&
           _visitAnimalIds.isNotEmpty &&
           _visitStart != null &&
           _visitEnd != null &&
@@ -880,6 +1017,22 @@ class _CreateQuoteScreenState extends State<CreateQuoteScreen> {
       }
       Map<String, dynamic>? dayCarePlan;
       if (_showDayCare &&
+          _dayCareCalendarOpen &&
+          _dayCareAnimalIds.isNotEmpty &&
+          careDays.isNotEmpty &&
+          _dropOffTime != null &&
+          _collectionTime != null) {
+        dayCarePlan = {
+          'animals': _dayCareAnimalIds.toList(),
+          'date': careDays.first.key,
+          'dropOffPeriod': careDays.first.dropOffPeriod,
+          'dropOffTime': _hm(_dropOffTime!),
+          'collectionPeriod': careDays.first.collectionPeriod,
+          'collectionTime': _hm(_collectionTime!),
+          'days': careDays.map((d) => d.toJson()).toList(),
+        };
+      } else if (_showDayCare &&
+          !_dayCareCalendarOpen &&
           _dayCareAnimalIds.isNotEmpty &&
           _dayCareDate != null &&
           _dropOffTime != null &&
