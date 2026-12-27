@@ -41,6 +41,12 @@ export class QuoteVisitDay {
   @Prop({ required: true, enum: ['20', '30', '40'] })
   duration: string;
 
+  // A 2-visit day can have a different PM visit length: `duration` is then
+  // the AM visit, and the day books as two single visits (AM + PM) instead
+  // of one 2-visit product. Unset = both visits are `duration` long.
+  @Prop({ enum: ['20', '30', '40'] })
+  pmDuration?: string;
+
   @Prop({ enum: ['AM', 'PM'] })
   visitTime?: string;
 }

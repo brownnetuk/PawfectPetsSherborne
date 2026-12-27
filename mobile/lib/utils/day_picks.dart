@@ -14,10 +14,15 @@ import 'visit_plan.dart';
 class VisitDayPick {
   final DateTime date;
   int visits; // 1 | 2
-  String duration; // '20' | '30' | '40'
+  String duration; // '20' | '30' | '40' (the AM visit on a 2-visit day)
+  // A 2-visit day's PM visit length when it differs from [duration]; the day
+  // then books as two single visits (AM, then PM). Null = same as [duration].
+  String? pmDuration;
   String? visitTime; // 'AM' | 'PM' | null (any time); only for 1-visit days
 
-  VisitDayPick({required this.date, required this.visits, required this.duration, this.visitTime});
+  VisitDayPick({required this.date, required this.visits, required this.duration, this.pmDuration, this.visitTime});
+
+  bool get isSplit => visits == 2 && pmDuration != null && pmDuration != duration;
 
   String get key => ymd(date);
 
@@ -25,6 +30,7 @@ class VisitDayPick {
     'date': key,
     'visits': '$visits',
     'duration': duration,
+    if (isSplit) 'pmDuration': pmDuration,
     if (visits == 1 && visitTime != null) 'visitTime': visitTime,
   };
 }
@@ -74,6 +80,28 @@ String? dayCareProductForPick(VisitMapping mapping, DayCareDayPick pick) {
   return id == null || id.isEmpty ? null : id;
 }
 
+/// What one picked day books: usually one row, but a 2-visit day whose AM and
+/// PM visits differ in length becomes two single visits (AM, then PM), each
+/// with the 1-visit product for its own length.
+List<({String? productId, String? visitTime, String missing})> visitBookingsForPick(
+  VisitMapping mapping,
+  List<BankHoliday> bankHolidays,
+  VisitDayPick pick,
+) {
+  ({String? productId, String? visitTime, String missing}) one(VisitDayPick p, String? time) => (
+    productId: visitProductForPick(mapping, bankHolidays, p),
+    visitTime: time,
+    missing: visitPickMissingLabel(bankHolidays, p),
+  );
+  if (pick.isSplit) {
+    return [
+      one(VisitDayPick(date: pick.date, visits: 1, duration: pick.duration), 'AM'),
+      one(VisitDayPick(date: pick.date, visits: 1, duration: pick.pmDuration!), 'PM'),
+    ];
+  }
+  return [one(pick, pick.visits == 1 ? pick.visitTime : null)];
+}
+
 /// The day-by-day plan for calendar-picked days: each day's own product and,
 /// for a single-visit day, its AM/PM.
 VisitPlanResult buildVisitPlanFromPicks(
@@ -85,12 +113,13 @@ VisitPlanResult buildVisitPlanFromPicks(
   final plan = <VisitPlanDay>[];
   final missing = <String>{};
   for (final p in sorted) {
-    final productId = visitProductForPick(mapping, bankHolidays, p);
-    if (productId == null) {
-      missing.add(visitPickMissingLabel(bankHolidays, p));
-      continue;
+    for (final b in visitBookingsForPick(mapping, bankHolidays, p)) {
+      if (b.productId == null) {
+        missing.add(b.missing);
+        continue;
+      }
+      plan.add(VisitPlanDay(p.date, b.productId!, b.visitTime));
     }
-    plan.add(VisitPlanDay(p.date, productId, p.visits == 1 ? p.visitTime : null));
   }
   return VisitPlanResult(plan, missing.toList());
 }

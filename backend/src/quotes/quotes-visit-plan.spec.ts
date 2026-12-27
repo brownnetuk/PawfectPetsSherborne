@@ -256,6 +256,49 @@ describe('createBookingsFromVisitPlan', () => {
     expect(bookings[2].visitTime).toBeUndefined();
   });
 
+  it('books a 2-visit day with different AM and PM lengths as two single visits', async () => {
+    await dayBookingModel.deleteMany({});
+    const customer = await customerModel.create({ name: 'Lou Doe', email: 'lou@example.com' });
+    const pet = await animalModel.create({
+      name: 'Bea',
+      species: 'dog',
+      breed: 'Collie',
+      sex: 'female',
+      age: 2,
+      vaccinated: true,
+      allergies: { status: 'no' },
+      medication: { onMedication: false },
+      aggressionToPeople: false,
+      customer: customer._id,
+    });
+    const mapping = await visitMappingModel.findOne().exec();
+
+    // Mon 14 Dec 2026: a 30 minute AM visit and a 20 minute PM visit.
+    const quote = await quoteModel.create({
+      quoteNumber: 'QUO-TEST-5',
+      customer: customer._id,
+      lineItems: [{ description: 'x', quantity: 1, unitPrice: 1 }],
+      issueDate: new Date(),
+      validUntil: new Date(),
+      visitPlan: {
+        animals: [pet._id],
+        startDate: '2026-12-14',
+        endDate: '2026-12-14',
+        visitsPerDay: '2',
+        visitsFirstDay: '2',
+        visitsLastDay: '2',
+        days: [{ date: '2026-12-14', visits: '2', duration: '30', pmDuration: '20' }],
+      },
+    });
+    await (service as unknown as { createBookingsFromVisitPlan(q: Quote, i: string): Promise<void> })
+      .createBookingsFromVisitPlan(quote, customer._id!.toString());
+
+    const bookings = await dayBookingModel.find().sort({ visitTime: 1 }).exec();
+    expect(bookings.map((b) => b.visitTime)).toEqual(['AM', 'PM']);
+    expect(String(bookings[0].product)).toBe(String(mapping!.oneVisit30MinWeekdayProduct));
+    expect(String(bookings[1].product)).toBe(String(mapping!.oneVisitWeekdayProduct));
+  });
+
   it('does nothing for a quote without a visit plan', async () => {
     await dayBookingModel.deleteMany({});
     const quote = await quoteModel.create({

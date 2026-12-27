@@ -49,13 +49,16 @@ class VisitPicksTable extends StatelessWidget {
     var missing = 0;
     for (final p in sorted) {
       visitCount += p.visits;
-      final id = visitProductForPick(mapping, bankHolidays, p);
-      if (id == null) {
-        missing++;
-      } else {
-        final name = _productName(id) ?? 'Product';
-        totals[name] = (totals[name] ?? 0) + 1;
+      var dayMissing = false;
+      for (final b in visitBookingsForPick(mapping, bankHolidays, p)) {
+        if (b.productId == null) {
+          dayMissing = true;
+        } else {
+          final name = _productName(b.productId!) ?? 'Product';
+          totals[name] = (totals[name] ?? 0) + 1;
+        }
       }
+      if (dayMissing) missing++;
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -80,6 +83,7 @@ class VisitPicksTable extends StatelessWidget {
               onChanged: (v) {
                 for (final p in picks) {
                   p.duration = v;
+                  p.pmDuration = null;
                 }
                 onChanged();
               },
@@ -101,7 +105,8 @@ class VisitPicksTable extends StatelessWidget {
   }
 
   Widget _visitRow(VisitDayPick p, bool alt) {
-    final id = visitProductForPick(mapping, bankHolidays, p);
+    final bookings = visitBookingsForPick(mapping, bankHolidays, p);
+    final durations = {for (final d in VisitMapping.visitDurations) d: '$d mins'};
     return _RowCard(
       alt: alt,
       date: p.date,
@@ -114,31 +119,62 @@ class VisitPicksTable extends StatelessWidget {
           onChanged: (v) {
             p.visits = v;
             if (v == 2) p.visitTime = null;
+            if (v == 1) p.pmDuration = null;
             onChanged();
           },
         ),
-        _field<String>(
-          label: 'Duration',
-          value: p.duration,
-          items: {for (final d in VisitMapping.visitDurations) d: '$d mins'},
-          onChanged: (v) {
-            p.duration = v;
-            onChanged();
-          },
-        ),
-        _field<String>(
-          label: 'AM/PM',
-          value: p.visits == 2 ? 'both' : (p.visitTime ?? 'any'),
-          items: p.visits == 2 ? const {'both': 'AM + PM'} : const {'any': 'Any time', 'AM': 'AM', 'PM': 'PM'},
-          onChanged: p.visits == 2
-              ? null
-              : (v) {
-                  p.visitTime = v == 'any' ? null : v;
-                  onChanged();
-                },
-        ),
+        // A 2-visit day: its own length for the AM visit and the PM visit.
+        if (p.visits == 2) ...[
+          _field<String>(
+            label: 'AM visit',
+            value: p.duration,
+            items: durations,
+            onChanged: (v) {
+              p.pmDuration ??= p.duration;
+              p.duration = v;
+              if (p.pmDuration == v) p.pmDuration = null;
+              onChanged();
+            },
+          ),
+          _field<String>(
+            label: 'PM visit',
+            value: p.pmDuration ?? p.duration,
+            items: durations,
+            onChanged: (v) {
+              p.pmDuration = v == p.duration ? null : v;
+              onChanged();
+            },
+          ),
+        ] else ...[
+          _field<String>(
+            label: 'Duration',
+            value: p.duration,
+            items: {for (final d in VisitMapping.visitDurations) d: '$d mins'},
+            onChanged: (v) {
+              p.duration = v;
+              onChanged();
+            },
+          ),
+          _field<String>(
+            label: 'AM/PM',
+            value: p.visits == 2 ? 'both' : (p.visitTime ?? 'any'),
+            items: p.visits == 2 ? const {'both': 'AM + PM'} : const {'any': 'Any time', 'AM': 'AM', 'PM': 'PM'},
+            onChanged: p.visits == 2
+                ? null
+                : (v) {
+                    p.visitTime = v == 'any' ? null : v;
+                    onChanged();
+                  },
+          ),
+        ],
       ],
-      product: id == null ? null : (_productName(id) ?? 'Product'),
+      products: [
+        for (final b in bookings)
+          (
+            label: bookings.length > 1 ? b.visitTime : null,
+            name: b.productId == null ? null : (_productName(b.productId!) ?? 'Product'),
+          ),
+      ],
     );
   }
 }
@@ -230,10 +266,15 @@ class DayCarePicksTable extends StatelessWidget {
                 },
               ),
             ],
-            product: () {
-              final id = dayCareProductForPick(mapping, sorted[i]);
-              return id == null ? null : (_productName(id) ?? (sorted[i].isFullDay ? 'Full Day' : 'Half Day'));
-            }(),
+            products: [
+              (
+                label: null,
+                name: () {
+                  final id = dayCareProductForPick(mapping, sorted[i]);
+                  return id == null ? null : (_productName(id) ?? (sorted[i].isFullDay ? 'Full Day' : 'Half Day'));
+                }(),
+              ),
+            ],
           ),
         ],
         _TotalLine(
@@ -330,14 +371,16 @@ class _RowCard extends StatelessWidget {
   final DateTime date;
   final VoidCallback onRemove;
   final List<Widget> fields;
-  final String? product; // null = none set up
+  // One line per booking the day makes (two for a 2-visit day with
+  // different AM/PM lengths); a null name = no product set up.
+  final List<({String? label, String? name})> products;
 
   const _RowCard({
     required this.alt,
     required this.date,
     required this.onRemove,
     required this.fields,
-    required this.product,
+    required this.products,
   });
 
   @override
@@ -378,28 +421,34 @@ class _RowCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          if (product != null)
-            Row(
-              children: [
-                Icon(Icons.check_circle, size: 16, color: Colors.green.shade600),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    product!,
-                    style: const TextStyle(fontSize: 12, color: brandInk),
-                    overflow: TextOverflow.ellipsis,
+          for (final product in products)
+            if (product.name != null)
+              Row(
+                children: [
+                  Icon(Icons.check_circle, size: 16, color: Colors.green.shade600),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      product.label == null ? product.name! : '${product.label}: ${product.name}',
+                      style: const TextStyle(fontSize: 12, color: brandInk),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-              ],
-            )
-          else
-            Row(
-              children: [
-                Icon(Icons.error_outline, size: 16, color: Colors.red.shade600),
-                const SizedBox(width: 4),
-                Text('No product set up for this', style: TextStyle(fontSize: 12, color: Colors.red.shade700)),
-              ],
-            ),
+                ],
+              )
+            else
+              Row(
+                children: [
+                  Icon(Icons.error_outline, size: 16, color: Colors.red.shade600),
+                  const SizedBox(width: 4),
+                  Text(
+                    product.label == null
+                        ? 'No product set up for this'
+                        : '${product.label}: no product set up for this',
+                    style: TextStyle(fontSize: 12, color: Colors.red.shade700),
+                  ),
+                ],
+              ),
         ],
       ),
     );

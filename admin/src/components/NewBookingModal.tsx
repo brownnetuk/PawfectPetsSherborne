@@ -17,9 +17,8 @@ import { chargesVisitTravel } from '../utils/travelLines';
 import {
   dayCareProductForPick,
   isFullDayCare,
-  visitPickMissingLabel,
   visitPicksFromRange,
-  visitProductForPick,
+  visitBookingsForPick,
 } from '../utils/dayPicks';
 import type { DayCareDayPick, VisitDayPick } from '../utils/dayPicks';
 import type { Animal, AnnualLeave, BankHoliday, Customer, DayBooking, Product, VisitMapping } from '../types';
@@ -252,12 +251,13 @@ export default function NewBookingModal({
     return { name: pickData.products.find((p) => p._id === id)?.name ?? 'Unknown product' };
   }
 
-  function visitRowProduct(pick: VisitDayPick): RowProduct {
-    if (!pickData) return { name: 'Loading…' };
-    return productName(
-      visitProductForPick(pickData.mapping, pickData.bankHolidays, pick),
-      `Nothing set in Settings > Bookings > Visits for ${visitPickMissingLabel(pickData.bankHolidays, pick)}`,
-    );
+  function visitRowProduct(pick: VisitDayPick): RowProduct[] {
+    if (!pickData) return [{ name: 'Loading…' }];
+    const rows = visitBookingsForPick(pickData.mapping, pickData.bankHolidays, pick);
+    return rows.map((r) => ({
+      ...productName(r.productId, `Nothing set in Settings > Bookings > Visits for ${r.missing}`),
+      label: rows.length > 1 ? r.visitTime : undefined,
+    }));
   }
 
   function dayCareRowProduct(pick: DayCareDayPick): RowProduct {
@@ -392,14 +392,16 @@ export default function NewBookingModal({
       const { plan, missing } = usingVisitPicks
         ? (() => {
             const missingSet = new Set<string>();
-            const days = picks.flatMap((p) => {
-              const productId = visitProductForPick(mapping, bankHolidays, p);
-              if (!productId) {
-                missingSet.add(visitPickMissingLabel(bankHolidays, p));
-                return [];
-              }
-              return [{ date: parseYmd(p.date), productId, visitTime: p.visits === '1' ? p.visitTime : undefined }];
-            });
+            // A 2-visit day with different AM/PM lengths books two rows.
+            const days = picks.flatMap((p) =>
+              visitBookingsForPick(mapping, bankHolidays, p).flatMap((b) => {
+                if (!b.productId) {
+                  missingSet.add(b.missing);
+                  return [];
+                }
+                return [{ date: parseYmd(p.date), productId: b.productId, visitTime: b.visitTime }];
+              }),
+            );
             return { plan: days, missing: [...missingSet] };
           })()
         : buildVisitPlan(
@@ -502,13 +504,25 @@ export default function NewBookingModal({
         }
       }
 
+      // A day can book two rows (AM and PM visits of different lengths):
+      // travel covers every visit on the day, and each row reuses at most one
+      // of the booking's own rows.
+      const dayTravelQuantity = new Map<string, number>();
+      for (const { date, productId } of plan) {
+        const key = dateKey(date);
+        dayTravelQuantity.set(key, (dayTravelQuantity.get(key) ?? 0) + travelQuantityFor(productId));
+      }
+      const usedRows = new Set<string>();
+      const travelDone = new Set<string>();
+
       for (const { date, productId, visitTime } of plan) {
         const key = dateKey(date);
         const dayVisits = (existingVisitsByDay.get(key) ?? []).filter(
-          (b) => !removed.has(b._id) && bookingAnimalIds(b).some((id) => selected.has(id)),
+          (b) => !removed.has(b._id) && !usedRows.has(b._id) && bookingAnimalIds(b).some((id) => selected.has(id)),
         );
         const editRow = dayVisits.find((b) => editRowIds.has(b._id));
-        const clashes = dayVisits.filter((b) => b !== editRow);
+        if (editRow) usedRows.add(editRow._id);
+        const clashes = dayVisits.filter((b) => b !== editRow && !editRowIds.has(b._id));
 
         if (initial) {
           // Updating a booking: fold in any separate, uninvoiced visit rows
@@ -547,10 +561,12 @@ export default function NewBookingModal({
           // Keep the day's travel in step when 1 x Visit becomes 2 x Visit
           // (or back).
           const travelRow = travelRowOn(key);
-          if (travelRow && travelRow.quantity !== travelQuantityFor(productId)) {
-            await api.updateDayBooking(travelRow._id, { quantity: travelQuantityFor(productId) });
+          const dayTravel = dayTravelQuantity.get(key) ?? 1;
+          if (travelRow && !travelDone.has(key) && travelRow.quantity !== dayTravel) {
+            await api.updateDayBooking(travelRow._id, { quantity: dayTravel });
             updated++;
           }
+          travelDone.add(key);
           continue;
         }
 
@@ -570,15 +586,30 @@ export default function NewBookingModal({
             dateKey(new Date(t.date)) === key &&
             productIdOf(t.product) === travelProductId,
         );
-        if (travelProductId && travelProductId !== productId && !hasTravel) {
-          await api.createDayBooking({
-            animal: primaryId,
-            date: key,
-            product: travelProductId,
-            quantity: travelQuantityFor(productId),
-          });
-          created++;
+        if (travelProductId && travelProductId !== productId && !travelDone.has(key)) {
+          const travelRow = travelRowOn(key);
+          const dayTravel = dayTravelQuantity.get(key) ?? 1;
+          if (!hasTravel) {
+            await api.createDayBooking({
+              animal: primaryId,
+              date: key,
+              product: travelProductId,
+              quantity: dayTravel,
+            });
+            created++;
+          } else if (travelRow && travelRow.quantity !== dayTravel && editRowIds.size > 0) {
+            // Editing: a day that gained a separate PM row keeps travel in step.
+            await api.updateDayBooking(travelRow._id, { quantity: dayTravel });
+            updated++;
+          }
+          travelDone.add(key);
         }
+      }
+
+      // Editing: a day that used to be two rows (AM and PM lengths) and is
+      // now one keeps only the row it reused.
+      for (const id of editRowIds) {
+        if (!usedRows.has(id) && !removed.has(id)) await remove(id);
       }
 
       setResult({ created, updated, deleted, skipped });

@@ -38,6 +38,21 @@ void main() {
     expect(picks[1].toJson(), {'date': '2027-01-05', 'visits': '2', 'duration': '20'});
   });
 
+  test('a 2-visit day with different AM and PM lengths books two single visits', () {
+    final m = VisitMapping(visitSlots: {
+      VisitMapping.visitSlotKey(1, '30', 'weekday'): 'p1wd30',
+      VisitMapping.visitSlotKey(1, '20', 'weekday'): 'p1wd',
+      VisitMapping.visitSlotKey(2, '20', 'weekday'): 'p2wd',
+    });
+    final split = VisitDayPick(date: DateTime(2027, 1, 5), visits: 2, duration: '30', pmDuration: '20');
+    final same = VisitDayPick(date: DateTime(2027, 1, 6), visits: 2, duration: '20', pmDuration: '20');
+    final result = buildVisitPlanFromPicks([split, same], m, holidays);
+    expect(result.plan.map((d) => d.productId), ['p1wd30', 'p1wd', 'p2wd']);
+    expect(result.plan.map((d) => d.visitTime), ['AM', 'PM', null]);
+    expect(split.toJson()['pmDuration'], '20');
+    expect(same.toJson().containsKey('pmDuration'), isFalse);
+  });
+
   test('a day with no product set up is reported, not booked', () {
     final result = buildVisitPlanFromPicks(
         [VisitDayPick(date: DateTime(2027, 1, 5), visits: 1, duration: '40')], mapping, holidays);

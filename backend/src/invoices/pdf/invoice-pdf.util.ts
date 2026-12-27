@@ -193,6 +193,7 @@ export interface PdfInvoice {
       date: string;
       visits: string;
       duration: string;
+      pmDuration?: string;
       visitTime?: string;
     }[];
   };
@@ -237,6 +238,7 @@ type ScheduleVisitDay = {
   date: string;
   visits: string;
   duration: string;
+  pmDuration?: string;
   visitTime?: string;
 };
 
@@ -296,7 +298,9 @@ function scheduleFor(
     const rows = scheduleVisitDays(plan).map((day) => [
       scheduleDate(day.date),
       day.visits === '2' ? 'AM & PM' : day.visitTime || 'Any time',
-      `${day.visits} ${day.visits === '1' ? 'visit' : 'visits'} (${day.duration} mins)`,
+      day.visits === '2' && day.pmDuration && day.pmDuration !== day.duration
+        ? `2 visits (AM ${day.duration} mins, PM ${day.pmDuration} mins)`
+        : `${day.visits} ${day.visits === '1' ? 'visit' : 'visits'} (${day.duration} mins)`,
     ]);
     return {
       title: names ? `Visit Schedule (${names})` : 'Visit Schedule',

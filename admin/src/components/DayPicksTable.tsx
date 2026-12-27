@@ -7,6 +7,8 @@ import type { VisitCount, VisitDuration, VisitTime } from '../utils/visitPlan';
 export interface RowProduct {
   name: string | null;
   missing?: string;
+  // Set on the two halves of a 2-visit day whose AM and PM lengths differ.
+  label?: 'AM' | 'PM';
 }
 
 type Props =
@@ -14,7 +16,8 @@ type Props =
       kind: 'visits';
       picks: VisitDayPick[];
       onChange: (next: VisitDayPick[]) => void;
-      productFor: (pick: VisitDayPick) => RowProduct;
+      // One product, or two (AM and PM) for a day split by visit length.
+      productFor: (pick: VisitDayPick) => RowProduct[];
     }
   | {
       kind: 'dayCare';
@@ -70,13 +73,22 @@ export default function DayPicksTable(props: Props) {
   }
 
   function product(p: RowProduct) {
+    const text = p.name ?? 'No product set up for this';
     return (
       <div className={`dp-product${p.name ? '' : ' dp-missing'}`}>
         <Check ok={!!p.name} />
-        <span title={p.name ?? p.missing}>{p.name ?? 'No product set up for this'}</span>
+        <span title={p.name ?? p.missing}>{p.label ? `${p.label}: ${text}` : text}</span>
       </div>
     );
   }
+
+  const durationOptions = (
+    <>
+      <option value="20">20 minutes</option>
+      <option value="30">30 minutes</option>
+      <option value="40">40 minutes</option>
+    </>
+  );
 
   let body: React.ReactNode;
   let bulk: React.ReactNode;
@@ -93,24 +105,30 @@ export default function DayPicksTable(props: Props) {
           if (p.date !== date) return p;
           const next = { ...p, ...patch };
           if (next.visits === '2') delete next.visitTime;
+          if (next.visits === '1' || next.pmDuration === next.duration) delete next.pmDuration;
           return next;
         }),
       );
+    // "Set every day to" a duration sets both visits of a 2-visit day.
     const setAll = (patch: Partial<VisitDayPick>) =>
       onChange(
         sorted.map((p) => {
           const next = { ...p, ...patch };
           if (next.visits === '2') delete next.visitTime;
+          if (next.visits === '1' || patch.duration) delete next.pmDuration;
           return next;
         }),
       );
     let visits = 0;
     body = sorted.map((pick, i) => {
-      const p = productFor(pick);
-      if (p.name) {
-        breakdown.set(p.name, (breakdown.get(p.name) ?? 0) + 1);
-        visits += Number(pick.visits);
-      } else missingCount++;
+      const rows = productFor(pick);
+      for (const p of rows) {
+        if (p.name) {
+          breakdown.set(p.name, (breakdown.get(p.name) ?? 0) + 1);
+          visits += rows.length > 1 ? 1 : Number(pick.visits);
+        } else missingCount++;
+      }
+      const two = pick.visits === '2';
       const nice = niceDate(pick.date);
       return (
         <div key={pick.date}>
@@ -125,33 +143,59 @@ export default function DayPicksTable(props: Props) {
               <option value="1">1</option>
               <option value="2">2</option>
             </select>
-            <select
-              aria-label={`Visit duration on ${nice}`}
-              value={pick.duration}
-              onChange={(e) => update(pick.date, { duration: e.target.value as VisitDuration })}
-            >
-              <option value="20">20 minutes</option>
-              <option value="30">30 minutes</option>
-              <option value="40">40 minutes</option>
-            </select>
-            <select
-              aria-label={`AM or PM on ${nice}`}
-              value={pick.visits === '2' ? 'both' : pick.visitTime ?? ''}
-              disabled={pick.visits === '2'}
-              title={pick.visits === '2' ? 'A 2-visit day always covers both AM and PM' : undefined}
-              onChange={(e) => update(pick.date, { visitTime: (e.target.value || undefined) as VisitTime | undefined })}
-            >
-              {pick.visits === '2' ? (
-                <option value="both">AM + PM</option>
-              ) : (
-                <>
-                  <option value="">Any time</option>
-                  <option value="AM">AM</option>
-                  <option value="PM">PM</option>
-                </>
-              )}
-            </select>
-            {product(p)}
+            {two ? (
+              // A 2-visit day: one length for the AM visit, one for the PM.
+              <div className="dp-stack">
+                <select
+                  aria-label={`AM visit duration on ${nice}`}
+                  value={pick.duration}
+                  onChange={(e) =>
+                    update(pick.date, {
+                      duration: e.target.value as VisitDuration,
+                      pmDuration: pick.pmDuration ?? pick.duration,
+                    })
+                  }
+                >
+                  {durationOptions}
+                </select>
+                <select
+                  aria-label={`PM visit duration on ${nice}`}
+                  value={pick.pmDuration ?? pick.duration}
+                  onChange={(e) => update(pick.date, { pmDuration: e.target.value as VisitDuration })}
+                >
+                  {durationOptions}
+                </select>
+              </div>
+            ) : (
+              <select
+                aria-label={`Visit duration on ${nice}`}
+                value={pick.duration}
+                onChange={(e) => update(pick.date, { duration: e.target.value as VisitDuration })}
+              >
+                {durationOptions}
+              </select>
+            )}
+            {two ? (
+              <div className="dp-stack">
+                <div className="dp-ampm-tag">AM</div>
+                <div className="dp-ampm-tag">PM</div>
+              </div>
+            ) : (
+              <select
+                aria-label={`AM or PM on ${nice}`}
+                value={pick.visitTime ?? ''}
+                onChange={(e) => update(pick.date, { visitTime: (e.target.value || undefined) as VisitTime | undefined })}
+              >
+                <option value="">Any time</option>
+                <option value="AM">AM</option>
+                <option value="PM">PM</option>
+              </select>
+            )}
+            <div className="dp-stack">
+              {rows.map((p) => (
+                <div key={p.label ?? 'day'}>{product(p)}</div>
+              ))}
+            </div>
             <RemoveButton label={`Remove ${nice}`} onClick={() => onChange(sorted.filter((x) => x.date !== pick.date))} />
           </div>
         </div>
@@ -170,9 +214,7 @@ export default function DayPicksTable(props: Props) {
           onChange={(e) => e.target.value && setAll({ duration: e.target.value as VisitDuration })}
         >
           <option value="">Duration…</option>
-          <option value="20">20 minutes</option>
-          <option value="30">30 minutes</option>
-          <option value="40">40 minutes</option>
+          {durationOptions}
         </select>
       </>
     );

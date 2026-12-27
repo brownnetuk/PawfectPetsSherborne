@@ -17,6 +17,40 @@ export function visitProductForPick(mapping: VisitMapping, bankHolidays: BankHol
   return mapping[visitMappingKey(pick.visits, pick.duration, dayType)] ?? null;
 }
 
+/** True when a 2-visit day's AM and PM visits are different lengths. */
+export function isSplitVisitDay(pick: VisitDayPick): boolean {
+  return pick.visits === '2' && !!pick.pmDuration && pick.pmDuration !== pick.duration;
+}
+
+/** What one picked day books: its product (null = none set up), AM/PM and the label naming it if missing. */
+export interface PickBooking {
+  productId: string | null;
+  visitTime?: VisitTime;
+  visits: VisitCount;
+  missing: string;
+}
+
+/**
+ * The bookings one picked day makes. Usually one row; a 2-visit day whose AM
+ * and PM visits differ in length becomes two single visits (AM, then PM),
+ * each with the 1-visit product for its own length.
+ */
+export function visitBookingsForPick(mapping: VisitMapping, bankHolidays: BankHoliday[], pick: VisitDayPick): PickBooking[] {
+  const one = (p: VisitDayPick, visitTime?: VisitTime): PickBooking => ({
+    productId: visitProductForPick(mapping, bankHolidays, p),
+    visitTime,
+    visits: p.visits,
+    missing: visitPickMissingLabel(bankHolidays, p),
+  });
+  if (isSplitVisitDay(pick)) {
+    return [
+      one({ date: pick.date, visits: '1', duration: pick.duration }, 'AM'),
+      one({ date: pick.date, visits: '1', duration: pick.pmDuration! }, 'PM'),
+    ];
+  }
+  return [one(pick, pick.visits === '1' ? pick.visitTime : undefined)];
+}
+
 /** "1 Visit, 30 mins (Weekend)" -- names a combination that has no product. */
 export function visitPickMissingLabel(bankHolidays: BankHoliday[], pick: VisitDayPick): string {
   const dayType = dayTypeFor(parseYmd(pick.date), bankHolidays);

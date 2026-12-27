@@ -51,6 +51,12 @@ export class QuoteVisitDayDto {
   @IsIn(['20', '30', '40'])
   duration: string;
 
+  // A 2-visit day's PM visit length when it differs from `duration` (then
+  // the AM length); see QuoteVisitDay.
+  @IsOptional()
+  @IsIn(['20', '30', '40'])
+  pmDuration?: string;
+
   @IsOptional()
   @IsIn(['AM', 'PM'])
   visitTime?: string;

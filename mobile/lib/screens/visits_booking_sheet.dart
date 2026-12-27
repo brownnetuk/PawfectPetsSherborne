@@ -251,6 +251,7 @@ class _VisitsBookingSheetState extends State<VisitsBookingSheet> {
       // Every row created or changed this time round -- what the invoice
       // prompt bills.
       final createdRows = <DayBooking>[];
+      final travelMade = <String, DayBooking>{};
       var created = 0;
       var skipped = 0;
       for (final entry in plan) {
@@ -273,19 +274,27 @@ class _VisitsBookingSheetState extends State<VisitsBookingSheet> {
           final travelQty = widget.visitMapping.visitCountForProduct(entry.productId) ?? 1;
           // A day that already carries this pet's travel row gets its
           // quantity topped up rather than a second travel row.
-          final travelRow = existing
-              .where((t) => keyOf(t) == key && t.animalId == primaryId && t.productId == travelId && !isInvoiced(t))
-              .firstOrNull;
+          // (A day split into AM and PM rows tops up the travel row made
+          // for its first row.)
+          final travelRow = travelMade[key] ??
+              existing
+                  .where((t) => keyOf(t) == key && t.animalId == primaryId && t.productId == travelId && !isInvoiced(t))
+                  .firstOrNull;
+          final DayBooking travel;
           if (travelRow != null) {
-            createdRows.add(await repo.updateDayBooking(travelRow.id, quantity: travelRow.quantity + travelQty));
+            travel = await repo.updateDayBooking(travelRow.id, quantity: travelRow.quantity + travelQty);
+            // The invoice prompt bills each row once.
+            createdRows.removeWhere((r) => r.id == travel.id);
           } else {
-            createdRows.add(await repo.createDayBooking(
+            travel = await repo.createDayBooking(
               animalId: primaryId,
               date: entry.date,
               productId: travelId,
               quantity: travelQty,
-            ));
+            );
           }
+          createdRows.add(travel);
+          travelMade[key] = travel;
         }
       }
       setState(() {

@@ -109,7 +109,7 @@ function scheduleKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-type ScheduleVisitDay = { date: string; visits: string; duration: string; visitTime?: string };
+type ScheduleVisitDay = { date: string; visits: string; duration: string; pmDuration?: string; visitTime?: string };
 
 // The days a Visits plan books: its calendar-picked days, or every day of its
 // date range -- the first/last day with their own visit count and PM arrival /
@@ -156,7 +156,9 @@ export function scheduleFor(record: InvoiceRecord | QuoteRecord): { title: strin
     const rows = scheduleVisitDays(plan).map((day) => [
       scheduleDate(day.date),
       day.visits === '2' ? 'AM & PM' : day.visitTime || 'Any time',
-      `${day.visits} ${day.visits === '1' ? 'visit' : 'visits'} (${day.duration} mins)`,
+      day.visits === '2' && day.pmDuration && day.pmDuration !== day.duration
+        ? `2 visits (AM ${day.duration} mins, PM ${day.pmDuration} mins)`
+        : `${day.visits} ${day.visits === '1' ? 'visit' : 'visits'} (${day.duration} mins)`,
     ]);
     return { title: names ? `Visit Schedule (${names})` : 'Visit Schedule', columns: ['Date', 'Time', 'Visits'], rows };
   }

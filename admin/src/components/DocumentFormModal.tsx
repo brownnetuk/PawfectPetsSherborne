@@ -18,9 +18,8 @@ import {
   dayCareProductForPick,
   isFullDayCare,
   lineItemsFromProducts,
-  visitPickMissingLabel,
   visitPicksFromRange,
-  visitProductForPick,
+  visitBookingsForPick,
 } from '../utils/dayPicks';
 import type { DayCareDayPick, VisitDayPick } from '../utils/dayPicks';
 import {
@@ -669,12 +668,13 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
     if (!id) return { name: null, missing };
     return { name: products.find((p) => p._id === id)?.name ?? 'Unknown product' };
   }
-  function visitRowProduct(pick: VisitDayPick): RowProduct {
-    if (!visitMapping) return { name: 'Loading…' };
-    return rowProduct(
-      visitProductForPick(visitMapping, bankHolidays, pick),
-      `Nothing set in Settings > Bookings > Visits for ${visitPickMissingLabel(bankHolidays, pick)}`,
-    );
+  function visitRowProduct(pick: VisitDayPick): RowProduct[] {
+    if (!visitMapping) return [{ name: 'Loading…' }];
+    const rows = visitBookingsForPick(visitMapping, bankHolidays, pick);
+    return rows.map((r) => ({
+      ...rowProduct(r.productId, `Nothing set in Settings > Bookings > Visits for ${r.missing}`),
+      label: rows.length > 1 ? r.visitTime : undefined,
+    }));
   }
   function dayCareRowProduct(pick: DayCareDayPick): RowProduct {
     if (!visitMapping) return { name: 'Loading…' };
@@ -695,11 +695,13 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
       return;
     }
     const missing = new Set<string>();
-    const ids = visitPicks.map((p) => {
-      const id = visitProductForPick(visitMapping, bankHolidays, p);
-      if (!id) missing.add(visitPickMissingLabel(bankHolidays, p));
-      return id;
-    });
+    // A 2-visit day with different AM/PM lengths is two single visits.
+    const ids = visitPicks.flatMap((p) =>
+      visitBookingsForPick(visitMapping, bankHolidays, p).map((b) => {
+        if (!b.productId) missing.add(b.missing);
+        return b.productId;
+      }),
+    );
     if (missing.size > 0) {
       setVisitError(`No product is configured in Settings > Bookings > Visits for: ${[...missing].join(', ')}.`);
       return;

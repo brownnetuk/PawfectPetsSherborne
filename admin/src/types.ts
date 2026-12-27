@@ -525,6 +525,9 @@ export interface QuoteVisitDay {
   date: string; // YYYY-MM-DD
   visits: '1' | '2';
   duration: '20' | '30' | '40';
+  // A 2-visit day's PM visit length, when it differs from `duration` (which
+  // is then the AM visit). The day then books as two single visits.
+  pmDuration?: '20' | '30' | '40';
   visitTime?: 'AM' | 'PM';
 }
 
