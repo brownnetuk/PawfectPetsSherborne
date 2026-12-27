@@ -369,7 +369,7 @@ export interface DocVisitPlan {
   visitDuration?: string;
   // Days picked one by one on the calendar (gaps allowed); unset = every day
   // from startDate to endDate.
-  days?: { date: string; visits: string; duration: string; visitTime?: string }[];
+  days?: { date: string; visits: string; duration: string; pmDuration?: string; visitTime?: string }[];
 }
 
 export interface DocDayCarePlan {

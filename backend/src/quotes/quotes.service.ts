@@ -380,18 +380,31 @@ export class QuotesService {
       return new Date(y, m - 1, d);
     };
     // The days to book, each with its visit count, length and time: the days
-    // picked one by one on the admin calendar, or every day of the range.
+    // picked one by one on the admin calendar, or every day of the range. A
+    // 2-visit day whose AM and PM visits differ in length books as two single
+    // visits (AM, then PM) rather than one 2-visit product.
     type PlanDay = { date: Date; visits: string; duration: string; visitTime?: 'AM' | 'PM' };
     let planDays: PlanDay[];
     if (plan.days && plan.days.length > 0) {
       planDays = [...plan.days]
         .sort((a, b) => a.date.localeCompare(b.date))
-        .map((d) => ({
-          date: parseYmd(d.date),
-          visits: d.visits,
-          duration: d.duration,
-          visitTime: d.visits === '1' ? (d.visitTime as 'AM' | 'PM' | undefined) : undefined,
-        }));
+        .flatMap((d): PlanDay[] => {
+          const date = parseYmd(d.date);
+          if (d.visits === '2' && d.pmDuration && d.pmDuration !== d.duration) {
+            return [
+              { date, visits: '1', duration: d.duration, visitTime: 'AM' },
+              { date: parseYmd(d.date), visits: '1', duration: d.pmDuration, visitTime: 'PM' },
+            ];
+          }
+          return [
+            {
+              date,
+              visits: d.visits,
+              duration: d.duration,
+              visitTime: d.visits === '1' ? (d.visitTime as 'AM' | 'PM' | undefined) : undefined,
+            },
+          ];
+        });
     } else {
       const start = parseYmd(plan.startDate);
       const end = parseYmd(plan.endDate);
@@ -545,6 +558,7 @@ export class QuotesService {
                     date: d.date,
                     visits: d.visits,
                     duration: d.duration,
+                    pmDuration: d.pmDuration,
                     visitTime: d.visitTime,
                   }))
                 : undefined,

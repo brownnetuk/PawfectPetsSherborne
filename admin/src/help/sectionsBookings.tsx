@@ -17,7 +17,7 @@ export function Calendar() {
         </Card>
         <Card title="Visits" tone="visit">
           <p>Added with <strong>New Booking</strong> over a date range: 1 or 2 visits a day, 20, 30 or 40 minutes. The product is picked from Settings › Bookings.</p>
-          <p><strong>Show calendar</strong> lets you click separate days instead (Shift+click adds every day in between). Each day gets its own visits, length and AM/PM in the Dates and products table, and its product is picked for you.</p>
+          <p><strong>Show calendar</strong> lets you click separate days instead (Shift+click adds every day in between). Each day gets its own visits, length and AM/PM in the Dates and products table, and its product is picked for you. A 2-visit day has a length for the AM visit and one for the PM visit: if they differ, it books as two single visits (one AM, one PM) with the 1-visit product for each length.</p>
         </Card>
         <Card title="Day Care" tone="daycare">
           <p>AM drop-off and PM collection is a Full Day; anything else is a Half Day. A second dog uses the 2nd-dog rate. <strong>Show calendar</strong> books several days at once, each Full or Half Day.</p>

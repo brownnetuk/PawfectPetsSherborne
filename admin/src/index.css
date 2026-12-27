@@ -1770,6 +1770,26 @@ table input:focus {
 .dp-row-alt {
   background: #f7fafc;
 }
+/* A 2-visit day: AM and PM stacked, each with its own visit length. */
+.dp-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+.dp-ampm-tag {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #eef4f8;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--muted);
+}
 .dp-bulk {
   display: flex;
   align-items: center;
