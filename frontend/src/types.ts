@@ -367,6 +367,9 @@ export interface DocVisitPlan {
   visitsFirstDay: string;
   visitsLastDay: string;
   visitDuration?: string;
+  // Days picked one by one on the calendar (gaps allowed); unset = every day
+  // from startDate to endDate.
+  days?: { date: string; visits: string; duration: string; visitTime?: string }[];
 }
 
 export interface DocDayCarePlan {
@@ -376,6 +379,8 @@ export interface DocDayCarePlan {
   dropOffTime: string;
   collectionPeriod: string;
   collectionTime: string;
+  // Several days picked on the calendar; unset = just `date`.
+  days?: { date: string; dropOffPeriod: string; collectionPeriod: string }[];
 }
 
 export interface DocBoardingPlan {
@@ -482,7 +487,9 @@ export interface PdfItemTableElement extends PdfElementBase {
 export interface PdfVisitTableElement extends PdfElementBase {
   type: 'visitTable';
   title: string;
-  rows: [string, string][];
+  // Set for a day-by-day table (header row); unset = label/value rows.
+  columns?: string[];
+  rows: string[][];
 }
 
 // Render-time only, like visitTable: the month of an invoice's bookings.

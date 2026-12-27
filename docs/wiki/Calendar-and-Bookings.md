@@ -17,9 +17,19 @@ The **Calendar** (admin `/bookings`, staff app **Bookings** tab) shows walks, vi
 
 | Button | What it creates |
 | --- | --- |
-| New Booking | Visits over a date range (1 or 2 visits a day, with visit length; separate first-day and end-day counts, or just visits per day when the start and end date are the same), day care or boarding |
+| New Booking | Visits over a date range (1 or 2 visits a day, with visit length; separate first-day and end-day counts, or just visits per day when the start and end date are the same), day care or boarding. **Show calendar** picks the days on a month calendar instead (see below) |
 | Add Appointment | A staff appointment with a reminder push before it |
 | Generate Invoice | One invoice per customer for the month's uninvoiced bookings (see below) |
+
+### Picking days on the calendar
+
+**Show calendar** in New Booking (and in a quote's Visits and Day Care sections) opens a month calendar beside the form:
+
+- **Visits and Day Care:** click days to add or remove them, gaps allowed; Shift+click adds every day since the last one clicked. Each picked day appears in the **Dates and products** table with its own settings (Visits: number of visits, duration, AM/PM or any time; Day Care: drop-off and collection AM/PM). The product is picked for you from Settings > Bookings for that day's rate (weekday, weekend or bank holiday), and a day with no product set up shows in red. "Set every day to" changes them all at once. New days start from the form's How Many Visits per Day / Visit Length (or Drop Off / Collection).
+- **Boarding:** click the drop-off day, then the pick-up day, to fill in the start and end dates.
+- Annual Leave days are crossed out and can't be picked. Opening the calendar starts from any dates already typed in.
+
+On a quote the picked days are saved with its plan (`visitPlan.days` / `dayCarePlan.days`), booked exactly as picked when the customer accepts, and listed day by day (Date / Time / Visits, or Date / Drop off / Collection) on the quote, its PDF and the invoice it becomes. A date-range Visits quote is listed the same way.
 
 If a product isn't available on that kind of day (weekday, weekend or bank holiday), you get a warning first. Bank holidays and annual leave are set in Settings > Invoice/Quotes.
 

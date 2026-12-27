@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsDateString,
@@ -39,6 +40,34 @@ export class LineItemDto {
   discountPercent?: number;
 }
 
+// One calendar-picked Visits day (see QuoteVisitDay in ../schemas/quote.schema.ts).
+export class QuoteVisitDayDto {
+  @IsDateString()
+  date: string;
+
+  @IsIn(['1', '2'])
+  visits: string;
+
+  @IsIn(['20', '30', '40'])
+  duration: string;
+
+  @IsOptional()
+  @IsIn(['AM', 'PM'])
+  visitTime?: string;
+}
+
+// One calendar-picked Day Care day (see QuoteDayCareDay).
+export class QuoteDayCareDayDto {
+  @IsDateString()
+  date: string;
+
+  @IsIn(['AM', 'PM'])
+  dropOffPeriod: string;
+
+  @IsIn(['AM', 'PM'])
+  collectionPeriod: string;
+}
+
 // See QuoteVisitPlan in ../schemas/quote.schema.ts -- the Visits section of
 // the admin quote form, persisted so accepting the quote can create the
 // matching DayBookings.
@@ -66,6 +95,13 @@ export class QuoteVisitPlanDto {
   @IsOptional()
   @IsIn(['20', '30', '40'])
   visitDuration?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(366)
+  @ValidateNested({ each: true })
+  @Type(() => QuoteVisitDayDto)
+  days?: QuoteVisitDayDto[];
 }
 
 // See QuoteDayCarePlan in ../schemas/quote.schema.ts.
@@ -89,6 +125,13 @@ export class QuoteDayCarePlanDto {
 
   @IsString()
   collectionTime: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(366)
+  @ValidateNested({ each: true })
+  @Type(() => QuoteDayCareDayDto)
+  days?: QuoteDayCareDayDto[];
 }
 
 // See QuoteBoardingPlan in ../schemas/quote.schema.ts.

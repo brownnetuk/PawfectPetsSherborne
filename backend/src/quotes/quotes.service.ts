@@ -379,45 +379,61 @@ export class QuotesService {
       const [y, m, d] = s.slice(0, 10).split('-').map(Number);
       return new Date(y, m - 1, d);
     };
-    const start = parseYmd(plan.startDate);
-    const end = parseYmd(plan.endDate);
-    const days: Date[] = [];
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) days.push(new Date(d));
+    // The days to book, each with its visit count, length and time: the days
+    // picked one by one on the admin calendar, or every day of the range.
+    type PlanDay = { date: Date; visits: string; duration: string; visitTime?: 'AM' | 'PM' };
+    let planDays: PlanDay[];
+    if (plan.days && plan.days.length > 0) {
+      planDays = [...plan.days]
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((d) => ({
+          date: parseYmd(d.date),
+          visits: d.visits,
+          duration: d.duration,
+          visitTime: d.visits === '1' ? (d.visitTime as 'AM' | 'PM' | undefined) : undefined,
+        }));
+    } else {
+      const start = parseYmd(plan.startDate);
+      const end = parseYmd(plan.endDate);
+      const days: Date[] = [];
+      for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) days.push(new Date(d));
+      planDays = days.map((date, i) => {
+        const isFirst = i === 0;
+        const isLast = i === days.length - 1;
+        const visits =
+          days.length === 1 ? plan.visitsFirstDay : isFirst ? plan.visitsFirstDay : isLast ? plan.visitsLastDay : plan.visitsPerDay;
+        let visitTime: 'AM' | 'PM' | undefined;
+        if (visits === '1') {
+          if (days.length === 1 || isFirst) visitTime = 'PM';
+          else if (isLast) visitTime = 'AM';
+        }
+        return { date, visits, duration: plan.visitDuration ?? '20', visitTime };
+      });
+    }
 
     let created = 0;
-    // 20 minute visits use the original un-suffixed slots; 30/40 have a
-    // "30Min"/"40Min" infix, e.g. oneVisit30MinWeekdayProduct.
-    const duration = plan.visitDuration ?? '20';
-    const infix = duration === '20' ? '' : `${duration}Min`;
     const dayTypeSuffix: Record<string, string> = {
       weekday: 'Weekday',
       weekend: 'Weekend',
       bank_holiday: 'BankHoliday',
     };
-    const mappingKeyFor = (visits: string, dayType: string) =>
-      `${visits === '2' ? 'two' : 'one'}Visit${infix}${dayTypeSuffix[dayType]}Product` as keyof VisitMapping;
+    // 20 minute visits use the original un-suffixed slots; 30/40 have a
+    // "30Min"/"40Min" infix, e.g. oneVisit30MinWeekdayProduct.
+    const mappingKeyFor = (visits: string, duration: string, dayType: string) =>
+      `${visits === '2' ? 'two' : 'one'}Visit${duration === '20' ? '' : `${duration}Min`}${dayTypeSuffix[dayType]}Product` as keyof VisitMapping;
 
-    for (const [i, date] of days.entries()) {
-      const isFirst = i === 0;
-      const isLast = i === days.length - 1;
-      const visits =
-        days.length === 1 ? plan.visitsFirstDay : isFirst ? plan.visitsFirstDay : isLast ? plan.visitsLastDay : plan.visitsPerDay;
+    for (const { date, visits, duration, visitTime } of planDays) {
       const dayType = holidayKeys.has(localKey(date))
         ? 'bank_holiday'
         : date.getDay() === 0 || date.getDay() === 6
           ? 'weekend'
           : 'weekday';
-      const productId = mapping[mappingKeyFor(visits, dayType)] as Types.ObjectId | undefined;
+      const productId = mapping[mappingKeyFor(visits, duration, dayType)] as Types.ObjectId | undefined;
       if (!productId) {
         console.error(
           `Quote ${quote.quoteNumber}: no product configured for ${visits} ${duration} minute visit(s) on a ${dayType}; skipping ${localKey(date)}.`,
         );
         continue;
-      }
-      let visitTime: 'AM' | 'PM' | undefined;
-      if (visits === '1') {
-        if (days.length === 1 || isFirst) visitTime = 'PM';
-        else if (isLast) visitTime = 'AM';
       }
       // One booking per day covering every pet (one product, billed once) --
       // not a row per pet.
@@ -493,7 +509,11 @@ export class QuotesService {
     // default payment term.
     const dueDate = await this.computeDefaultDueDate(
       issueDate,
-      updated.visitPlan?.endDate ?? updated.dayCarePlan?.date ?? updated.boardingPlan?.endDate,
+      updated.visitPlan?.endDate ??
+        (updated.dayCarePlan?.days?.length
+          ? [...updated.dayCarePlan.days].map((d) => d.date).sort().pop()
+          : updated.dayCarePlan?.date) ??
+        updated.boardingPlan?.endDate,
     );
     const invoice = await this.invoicesService.create(
       {
@@ -520,6 +540,14 @@ export class QuotesService {
               visitsFirstDay: updated.visitPlan.visitsFirstDay,
               visitsLastDay: updated.visitPlan.visitsLastDay,
               visitDuration: updated.visitPlan.visitDuration ?? '20',
+              days: updated.visitPlan.days?.length
+                ? updated.visitPlan.days.map((d) => ({
+                    date: d.date,
+                    visits: d.visits,
+                    duration: d.duration,
+                    visitTime: d.visitTime,
+                  }))
+                : undefined,
             }
           : undefined,
         dayCarePlan: updated.dayCarePlan
@@ -530,6 +558,13 @@ export class QuotesService {
               dropOffTime: updated.dayCarePlan.dropOffTime,
               collectionPeriod: updated.dayCarePlan.collectionPeriod,
               collectionTime: updated.dayCarePlan.collectionTime,
+              days: updated.dayCarePlan.days?.length
+                ? updated.dayCarePlan.days.map((d) => ({
+                    date: d.date,
+                    dropOffPeriod: d.dropOffPeriod,
+                    collectionPeriod: d.collectionPeriod,
+                  }))
+                : undefined,
             }
           : undefined,
         boardingPlan: updated.boardingPlan

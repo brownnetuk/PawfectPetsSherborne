@@ -177,6 +177,7 @@ export function Invoices() {
         </Card>
         <Card title="Quotes">
           <p>The customer accepts or declines from the emailed link or the customer app. Accepting turns it into an invoice and puts its bookings on the calendar.</p>
+          <p>The Visits and Day Care sections have the same <strong>Show calendar</strong> as New Booking for picking separate days. The quote and its PDF list every day with its time and visits.</p>
         </Card>
         <Card title="Filters">
           <p>"Partly paid" and "Outstanding" aren't statuses; they are worked out from the payments. Quick filters and a date filter narrow the list.</p>
