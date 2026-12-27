@@ -126,7 +126,9 @@ interface PdfItemTableElement extends PdfElementBase {
 interface PdfVisitTableElement extends PdfElementBase {
   type: 'visitTable';
   title: string;
-  rows: [string, string][];
+  // Set for a day-by-day table (header row); unset = label/value rows.
+  columns?: string[];
+  rows: string[][];
 }
 interface PdfBookingCalendarElement extends PdfElementBase {
   type: 'bookingCalendar';
@@ -187,6 +189,12 @@ export interface PdfInvoice {
     visitsFirstDay: string;
     visitsLastDay: string;
     visitDuration?: string;
+    days?: {
+      date: string;
+      visits: string;
+      duration: string;
+      visitTime?: string;
+    }[];
   };
   dayCarePlan?: {
     animals?: (string | { name?: string })[];
@@ -195,6 +203,7 @@ export interface PdfInvoice {
     dropOffTime: string;
     collectionPeriod: string;
     collectionTime: string;
+    days?: { date: string; dropOffPeriod: string; collectionPeriod: string }[];
   };
   boardingPlan?: {
     animals?: (string | { name?: string })[];
@@ -215,40 +224,113 @@ function ukDate(s: string): string {
   return s.slice(0, 10).split('-').reverse().join('/');
 }
 
-// A compact label/value block appended to the notes so any template placing
-// {{notes}} shows the Visits/Day Care/Boarding schedule, matching the
-// bank-details styling. A record carries at most one of the three plans.
+const SCHEDULE_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function scheduleDate(ymd: string): string {
+  const [y, m, d] = ymd.slice(0, 10).split('-').map(Number);
+  return `${SCHEDULE_WEEKDAYS[new Date(y, m - 1, d).getDay()]} ${ukDate(ymd)}`;
+}
+function scheduleKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+type ScheduleVisitDay = {
+  date: string;
+  visits: string;
+  duration: string;
+  visitTime?: string;
+};
+
+// The days a Visits plan books: its calendar-picked days, or every day of its
+// date range -- the first/last day with their own visit count and PM arrival /
+// AM departure, the same defaults accepting the quote books.
+function scheduleVisitDays(plan: {
+  startDate: string;
+  endDate: string;
+  visitsPerDay: string;
+  visitsFirstDay: string;
+  visitsLastDay: string;
+  visitDuration?: string;
+  days?: ScheduleVisitDay[];
+}): ScheduleVisitDay[] {
+  if (plan.days && plan.days.length > 0)
+    return [...plan.days].sort((a, b) => a.date.localeCompare(b.date));
+  const [sy, sm, sd] = plan.startDate.slice(0, 10).split('-').map(Number);
+  const [ey, em, ed] = plan.endDate.slice(0, 10).split('-').map(Number);
+  const end = new Date(ey, em - 1, ed);
+  const days: ScheduleVisitDay[] = [];
+  for (
+    let d = new Date(sy, sm - 1, sd);
+    d <= end && days.length < 366;
+    d.setDate(d.getDate() + 1)
+  ) {
+    days.push({
+      date: scheduleKey(d),
+      visits: plan.visitsPerDay,
+      duration: plan.visitDuration ?? '20',
+    });
+  }
+  if (days.length === 0) return days;
+  const first = days[0];
+  const last = days[days.length - 1];
+  first.visits = plan.visitsFirstDay;
+  if (first.visits === '1') first.visitTime = 'PM';
+  if (last !== first) {
+    last.visits = plan.visitsLastDay;
+    if (last.visits === '1') last.visitTime = 'AM';
+  }
+  return days;
+}
+
+// The Visits/Day Care/Boarding schedule for a quote (and the invoices
+// converted from them). Visits and Day Care are a day-by-day table (Date /
+// Time / Visits, or Date / Drop off / Collection) drawn under the notes;
+// Boarding stays a compact label/value block. A record carries at most one of
+// the three. The HTML views render the same rows (ScheduleTable /
+// DocumentView).
 function scheduleFor(
   record: PdfInvoice,
-): { title: string; rows: [string, string][] } | null {
+): { title: string; columns?: string[]; rows: string[][] } | null {
   if (record.visitPlan) {
     const plan = record.visitPlan;
-    const rows: [string, string][] = [
-      ['Dates', `${ukDate(plan.startDate)} - ${ukDate(plan.endDate)}`],
-      [
-        'Visits',
-        `${plan.visitsPerDay} per day (first day ${plan.visitsFirstDay}, last day ${plan.visitsLastDay})`,
-      ],
-      ['Duration', `${plan.visitDuration ?? '20'} minutes per visit`],
-    ];
     const names = scheduleAnimalNames(plan.animals);
-    if (names) rows.push(['Pets', names]);
-    return { title: 'Visit Schedule', rows };
+    const rows = scheduleVisitDays(plan).map((day) => [
+      scheduleDate(day.date),
+      day.visits === '2' ? 'AM & PM' : day.visitTime || 'Any time',
+      `${day.visits} ${day.visits === '1' ? 'visit' : 'visits'} (${day.duration} mins)`,
+    ]);
+    return {
+      title: names ? `Visit Schedule (${names})` : 'Visit Schedule',
+      columns: ['Date', 'Time', 'Visits'],
+      rows,
+    };
   }
   if (record.dayCarePlan) {
     const plan = record.dayCarePlan;
-    const rows: [string, string][] = [
-      ['Date', ukDate(plan.date)],
-      ['Drop off', `${plan.dropOffPeriod} (${plan.dropOffTime})`],
-      ['Collection', `${plan.collectionPeriod} (${plan.collectionTime})`],
-    ];
     const names = scheduleAnimalNames(plan.animals);
-    if (names) rows.push(['Pets', names]);
-    return { title: 'Day Care Schedule', rows };
+    const days =
+      plan.days && plan.days.length > 0
+        ? [...plan.days].sort((a, b) => a.date.localeCompare(b.date))
+        : [
+            {
+              date: plan.date,
+              dropOffPeriod: plan.dropOffPeriod,
+              collectionPeriod: plan.collectionPeriod,
+            },
+          ];
+    const rows = days.map((day) => [
+      scheduleDate(day.date),
+      `${day.dropOffPeriod} (${plan.dropOffTime})`,
+      `${day.collectionPeriod} (${plan.collectionTime})`,
+    ]);
+    return {
+      title: names ? `Day Care Schedule (${names})` : 'Day Care Schedule',
+      columns: ['Date', 'Drop off', 'Collection'],
+      rows,
+    };
   }
   if (record.boardingPlan) {
     const plan = record.boardingPlan;
-    const rows: [string, string][] = [
+    const rows: string[][] = [
       ['Dates', `${ukDate(plan.startDate)} - ${ukDate(plan.endDate)}`],
       ['Drop off', plan.dropOffTime],
       ['Pick up', plan.pickUpTime],
@@ -262,7 +344,9 @@ function scheduleFor(
 
 export function scheduleText(record: PdfInvoice): string {
   const schedule = scheduleFor(record);
-  if (!schedule) return '';
+  // Day-by-day tables are drawn as their own element instead (see
+  // injectVisitSchedule), never squeezed into the notes text.
+  if (!schedule || schedule.columns) return '';
   return [
     schedule.title,
     ...schedule.rows.map(([label, value]) => `${label} :   ${value}`),
@@ -1400,10 +1484,7 @@ function resolveLayout(
         TABLE_HEADER_HEIGHT + rows.reduce((sum, r) => sum + r.height, 0),
       );
     } else if (el.type === 'visitTable') {
-      natural = Math.max(
-        el.height,
-        VISIT_TITLE_H + el.rows.length * VISIT_ROW_H,
-      );
+      natural = Math.max(el.height, visitTableHeight(el));
     } else if (el.type === 'bookingCalendar') {
       natural = Math.max(el.height, bookingCalendarHeight(el));
     }
@@ -1465,12 +1546,20 @@ function resolveLayout(
  * hidden.
  */
 
-// Draws the injected schedule mini table (see injectSchedule): a bold title,
-// then bordered label/value rows mirroring the on-screen ScheduleTable
-// component. Used for all three of Visits/Day Care/Boarding.
+// Draws the injected schedule table (see injectVisitSchedule): a bold title,
+// then either a header row and one row per day (Visits / Day Care) or
+// bordered label/value rows (Boarding), mirroring the on-screen
+// ScheduleTable component.
 const VISIT_TITLE_H = 14;
 const VISIT_ROW_H = 18;
+const VISIT_GRID_ROW_H = 15;
 const VISIT_LABEL_W = 70;
+// The day-by-day table keeps a little space under its last row.
+function visitTableHeight(el: PdfVisitTableElement): number {
+  return el.columns?.length
+    ? VISIT_TITLE_H + (el.rows.length + 1) * VISIT_GRID_ROW_H + 10
+    : VISIT_TITLE_H + el.rows.length * VISIT_ROW_H;
+}
 function drawVisitTable(doc: jsPDF, el: PdfVisitTableElement): void {
   setPdfFont(doc, 'body', 'bold');
   doc.setFontSize(9);
@@ -1479,6 +1568,40 @@ function drawVisitTable(doc: jsPDF, el: PdfVisitTableElement): void {
   const tableY = el.y + VISIT_TITLE_H;
   doc.setDrawColor(...hexToRgb(BORDER));
   doc.setLineWidth(0.75);
+  if (el.columns?.length) {
+    // First column (the date) gets 40%, the rest share what's left.
+    const firstW = el.width * 0.4;
+    const restW = (el.width - firstW) / Math.max(1, el.columns.length - 1);
+    const colX = el.columns.map(
+      (_, i) => el.x + (i === 0 ? 0 : firstW + (i - 1) * restW),
+    );
+    setPdfFont(doc, 'body', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(...hexToRgb(MUTED));
+    el.columns.forEach((c, i) => doc.text(c, colX[i], tableY + 10));
+    doc.line(
+      el.x,
+      tableY + VISIT_GRID_ROW_H,
+      el.x + el.width,
+      tableY + VISIT_GRID_ROW_H,
+    );
+    el.rows.forEach((cells, r) => {
+      const ry = tableY + (r + 1) * VISIT_GRID_ROW_H;
+      doc.setFontSize(8.5);
+      cells.forEach((cell, i) => {
+        setPdfFont(doc, 'body', i === 0 ? 'bold' : 'normal');
+        doc.setTextColor(...hexToRgb(INK));
+        doc.text(cell, colX[i], ry + 10.5);
+      });
+      doc.line(
+        el.x,
+        ry + VISIT_GRID_ROW_H,
+        el.x + el.width,
+        ry + VISIT_GRID_ROW_H,
+      );
+    });
+    return;
+  }
   el.rows.forEach(([label, value], i) => {
     const ry = tableY + i * VISIT_ROW_H;
     setPdfFont(doc, 'body', 'normal');
@@ -1504,6 +1627,7 @@ export function injectVisitSchedule(
   const schedule = scheduleFor(record);
   if (!schedule) return template;
   if (
+    !schedule.columns &&
     template.some(
       (el) => el.type === 'text' && el.content.includes('{{notes}}'),
     )
@@ -1530,6 +1654,7 @@ export function injectVisitSchedule(
       // natural-height overflow is what pushes everything below down.
       height: 12,
       title: schedule.title,
+      columns: schedule.columns,
       rows: schedule.rows,
     },
   ];

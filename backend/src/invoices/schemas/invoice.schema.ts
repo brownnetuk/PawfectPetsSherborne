@@ -14,6 +14,39 @@ export enum InvoiceStatus {
   CANCELLED = 'cancelled',
 }
 
+// One day picked on the admin calendar for a Visits plan: its own visit
+// count, length and (single visit only) AM/PM -- unset = any time.
+@Schema({ _id: false })
+export class InvoiceVisitDay {
+  @Prop({ required: true })
+  date: string;
+
+  @Prop({ required: true, enum: ['1', '2'] })
+  visits: string;
+
+  @Prop({ required: true, enum: ['20', '30', '40'] })
+  duration: string;
+
+  @Prop({ enum: ['AM', 'PM'] })
+  visitTime?: string;
+}
+const InvoiceVisitDaySchema = SchemaFactory.createForClass(InvoiceVisitDay);
+
+// One day picked on the admin calendar for a Day Care plan. The clock times
+// stay on the plan (shared by every day); the periods pick Full or Half Day.
+@Schema({ _id: false })
+export class InvoiceDayCareDay {
+  @Prop({ required: true })
+  date: string;
+
+  @Prop({ required: true, enum: ['AM', 'PM'] })
+  dropOffPeriod: string;
+
+  @Prop({ required: true, enum: ['AM', 'PM'] })
+  collectionPeriod: string;
+}
+const InvoiceDayCareDaySchema = SchemaFactory.createForClass(InvoiceDayCareDay);
+
 // Mirror of the quote's QuoteVisitPlan (quotes/schemas/quote.schema.ts) --
 // copied onto the invoice when an accepted quote converts, so the rendered
 // invoice can show the visit schedule. Defined here rather than imported to
@@ -43,6 +76,12 @@ export class InvoiceVisitPlan {
   // were all 20 minute visits.
   @Prop({ enum: ['20', '30', '40'], default: '20' })
   visitDuration?: string;
+
+  // Set when the days were picked one by one on the calendar (gaps allowed):
+  // these are then exactly the booked days, and startDate/endDate are the
+  // first and last of them. Unset = every day of the range.
+  @Prop({ type: [InvoiceVisitDaySchema], default: undefined })
+  days?: InvoiceVisitDay[];
 }
 const InvoiceVisitPlanSchema = SchemaFactory.createForClass(InvoiceVisitPlan);
 
@@ -67,6 +106,11 @@ export class InvoiceDayCarePlan {
 
   @Prop({ required: true })
   collectionTime: string;
+
+  // Several days picked on the calendar; `date` and the periods above are
+  // then the first day's. Unset = just `date`.
+  @Prop({ type: [InvoiceDayCareDaySchema], default: undefined })
+  days?: InvoiceDayCareDay[];
 }
 const InvoiceDayCarePlanSchema = SchemaFactory.createForClass(InvoiceDayCarePlan);
 

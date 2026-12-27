@@ -202,6 +202,60 @@ describe('createBookingsFromVisitPlan', () => {
     expect(String(bookings[0].product)).toBe(String(weekday30._id));
   });
 
+  it('books exactly the calendar-picked days, each with its own count, length and time', async () => {
+    await dayBookingModel.deleteMany({});
+    const customer = await customerModel.create({ name: 'Kit Doe', email: 'kit@example.com' });
+    const pet = await animalModel.create({
+      name: 'Pip',
+      species: 'dog',
+      breed: 'Collie',
+      sex: 'male',
+      age: 2,
+      vaccinated: true,
+      allergies: { status: 'no' },
+      medication: { onMedication: false },
+      aggressionToPeople: false,
+      customer: customer._id,
+    });
+    // The earlier tests' mapping has 1 Visit (Weekday) 20/30 mins and
+    // 2 Visits (Weekday) 20 mins.
+    const mapping = await visitMappingModel.findOne().exec();
+
+    // Mon 14, Tue 15 and Fri 18 Dec 2026 -- 16th and 17th left out.
+    const quote = await quoteModel.create({
+      quoteNumber: 'QUO-TEST-4',
+      customer: customer._id,
+      lineItems: [{ description: 'x', quantity: 1, unitPrice: 1 }],
+      issueDate: new Date(),
+      validUntil: new Date(),
+      visitPlan: {
+        animals: [pet._id],
+        startDate: '2026-12-14',
+        endDate: '2026-12-18',
+        visitsPerDay: '1',
+        visitsFirstDay: '1',
+        visitsLastDay: '1',
+        days: [
+          { date: '2026-12-18', visits: '1', duration: '20' },
+          { date: '2026-12-14', visits: '1', duration: '30', visitTime: 'AM' },
+          { date: '2026-12-15', visits: '2', duration: '20', visitTime: 'PM' },
+        ],
+      },
+    });
+    await (service as unknown as { createBookingsFromVisitPlan(q: Quote, i: string): Promise<void> })
+      .createBookingsFromVisitPlan(quote, customer._id!.toString());
+
+    const bookings = await dayBookingModel.find().sort({ date: 1 }).exec();
+    expect(bookings.map((b) => b.date.getDate())).toEqual([14, 15, 18]);
+    expect(String(bookings[0].product)).toBe(String(mapping!.oneVisit30MinWeekdayProduct));
+    expect(bookings[0].visitTime).toBe('AM');
+    expect(String(bookings[1].product)).toBe(String(mapping!.twoVisitWeekdayProduct));
+    // A 2-visit day covers both AM and PM, so no single time is stored.
+    expect(bookings[1].visitTime).toBeUndefined();
+    expect(String(bookings[2].product)).toBe(String(mapping!.oneVisitWeekdayProduct));
+    expect(bookings[2].visitTime).toBeUndefined();
+  });
+
   it('does nothing for a quote without a visit plan', async () => {
     await dayBookingModel.deleteMany({});
     const quote = await quoteModel.create({

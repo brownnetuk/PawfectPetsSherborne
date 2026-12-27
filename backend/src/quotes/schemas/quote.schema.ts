@@ -28,6 +28,39 @@ class LineItem {
 }
 const LineItemSchema = SchemaFactory.createForClass(LineItem);
 
+// One day picked on the admin calendar for a Visits plan: its own visit
+// count, length and (single visit only) AM/PM -- unset = any time.
+@Schema({ _id: false })
+export class QuoteVisitDay {
+  @Prop({ required: true })
+  date: string;
+
+  @Prop({ required: true, enum: ['1', '2'] })
+  visits: string;
+
+  @Prop({ required: true, enum: ['20', '30', '40'] })
+  duration: string;
+
+  @Prop({ enum: ['AM', 'PM'] })
+  visitTime?: string;
+}
+const QuoteVisitDaySchema = SchemaFactory.createForClass(QuoteVisitDay);
+
+// One day picked on the admin calendar for a Day Care plan. The clock times
+// stay on the plan (shared by every day); the periods pick Full or Half Day.
+@Schema({ _id: false })
+export class QuoteDayCareDay {
+  @Prop({ required: true })
+  date: string;
+
+  @Prop({ required: true, enum: ['AM', 'PM'] })
+  dropOffPeriod: string;
+
+  @Prop({ required: true, enum: ['AM', 'PM'] })
+  collectionPeriod: string;
+}
+const QuoteDayCareDaySchema = SchemaFactory.createForClass(QuoteDayCareDay);
+
 // The exact inputs of the quote form's Visits section, mirroring what the
 // admin's New Booking modal collects for a Visits booking -- enough to replay
 // buildVisitPlan() server-side when the quote is accepted. Dates are plain
@@ -57,6 +90,12 @@ export class QuoteVisitPlan {
   // were all 20 minute visits.
   @Prop({ enum: ['20', '30', '40'], default: '20' })
   visitDuration?: string;
+
+  // Set when the days were picked one by one on the calendar (gaps allowed):
+  // these are then exactly the booked days, and startDate/endDate are the
+  // first and last of them. Unset = every day of the range.
+  @Prop({ type: [QuoteVisitDaySchema], default: undefined })
+  days?: QuoteVisitDay[];
 }
 const QuoteVisitPlanSchema = SchemaFactory.createForClass(QuoteVisitPlan);
 
@@ -82,6 +121,11 @@ export class QuoteDayCarePlan {
 
   @Prop({ required: true })
   collectionTime: string;
+
+  // Several days picked on the calendar; `date` and the periods above are
+  // then the first day's. Unset = just `date`.
+  @Prop({ type: [QuoteDayCareDaySchema], default: undefined })
+  days?: QuoteDayCareDay[];
 }
 const QuoteDayCarePlanSchema = SchemaFactory.createForClass(QuoteDayCarePlan);
 

@@ -1584,3 +1584,310 @@ table input:focus {
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+/* --- calendar date picker (New Booking / quote form "Show calendar") ---
+   see components/DatePickerCalendar.tsx and components/DayPicksTable.tsx */
+.dp-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 14px 12px;
+  background: white;
+}
+.dp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.dp-title {
+  font-weight: 700;
+  font-size: 0.98rem;
+}
+.dp-nav {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: white;
+  color: var(--accent);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dp-nav:hover {
+  background: var(--accent-light);
+}
+.dp-hint {
+  background: var(--warn-light);
+  color: #5c4a00;
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.dp-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 3px;
+}
+.dp-grid.dp-gap {
+  column-gap: 3px;
+}
+.dp-weekdays {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-align: center;
+  margin-bottom: 4px;
+}
+.dp-day {
+  height: 44px;
+  border: none;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+.dp-day:hover:not(:disabled) {
+  filter: brightness(0.95);
+  background-color: var(--accent-light);
+}
+.dp-sub {
+  font-size: 10px;
+  line-height: 11px;
+  height: 11px;
+  font-weight: 700;
+}
+.dp-day.dp-past {
+  color: #7d8b94;
+}
+.dp-day.dp-holiday {
+  background: var(--error-light);
+}
+.dp-day.dp-today {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.dp-day.dp-between {
+  background: #d6e8f4;
+  border-radius: 0;
+}
+.dp-day.dp-preview {
+  background: #eaf3f9;
+  border-radius: 0;
+}
+.dp-day.dp-on,
+.dp-day.dp-on:hover {
+  background: var(--accent);
+  color: white;
+  font-weight: 700;
+}
+.dp-day.dp-start {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.dp-day.dp-end {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.dp-day.dp-blocked {
+  color: #b3bcc2;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+.dp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.dp-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dp-key {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.dp-key-today {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.dp-key-holiday {
+  background: var(--error-light);
+}
+.dp-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+.dp-layout > .dp-form {
+  flex: 1 1 380px;
+  min-width: 0;
+}
+.dp-layout > .dp-card {
+  flex: 1 1 380px;
+  min-width: 0;
+}
+.dp-toggle-row {
+  display: flex;
+  justify-content: flex-end;
+  margin: -4px 0 8px;
+}
+.dp-toggle.btn-on {
+  background: var(--accent);
+  color: white;
+}
+.dp-table-head,
+.dp-row {
+  display: grid;
+  gap: 0 10px;
+  align-items: center;
+}
+.dp-table-head {
+  padding: 0 6px 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.dp-row {
+  padding: 5px 6px;
+  border-radius: var(--radius-sm);
+}
+.dp-row-alt {
+  background: #f7fafc;
+}
+.dp-bulk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dp-row select,
+.dp-bulk select {
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 0.86rem;
+  font-family: inherit;
+  background: white;
+  color: var(--ink);
+}
+.dp-bulk select {
+  width: auto;
+}
+.dp-row select:disabled,
+.dp-bulk select:disabled {
+  background: #f4f7f9;
+  color: var(--muted);
+}
+.dp-gap-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px;
+  font-size: 0.74rem;
+  color: #7d8b94;
+}
+.dp-gap-line::before,
+.dp-gap-line::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed var(--border);
+}
+.dp-product {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.dp-product > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-product.dp-missing {
+  color: var(--action-dark);
+}
+.dp-check {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #2e8b57;
+}
+.dp-missing .dp-check {
+  background: var(--action);
+}
+.dp-remove {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--action);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dp-remove:hover {
+  background: var(--error-light);
+}
+.dp-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--sage);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-top: 10px;
+  font-size: 0.86rem;
+}
+.dp-count {
+  background: var(--accent-light);
+  color: var(--accent-dark);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.dp-empty {
+  border: 1.5px dashed var(--border);
+  border-radius: var(--radius-md);
+  padding: 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+/* On a phone the table rows stack into two lines rather than squeezing. */
+@media (max-width: 640px) {
+  .dp-table-head {
+    display: none;
+  }
+  .dp-row {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 6px 8px;
+  }
+}

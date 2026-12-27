@@ -513,6 +513,27 @@ export interface QuoteVisitPlan {
   visitsLastDay: '1' | '2';
   // Unset on quotes made before visit lengths existed (all 20 minutes).
   visitDuration?: '20' | '30' | '40';
+  // Set when the days were picked one by one on the calendar (gaps allowed):
+  // these are then the booked days, and startDate/endDate are just the first
+  // and last of them. Unset for a plain date range.
+  days?: QuoteVisitDay[];
+}
+
+// One calendar-picked Visits day. visitTime unset = any time; a 2-visit day
+// covers both AM and PM.
+export interface QuoteVisitDay {
+  date: string; // YYYY-MM-DD
+  visits: '1' | '2';
+  duration: '20' | '30' | '40';
+  visitTime?: 'AM' | 'PM';
+}
+
+// One calendar-picked Day Care day. The drop-off/collection clock times are
+// shared by every day (on the plan); the AM/PM periods pick Full or Half Day.
+export interface QuoteDayCareDay {
+  date: string; // YYYY-MM-DD
+  dropOffPeriod: 'AM' | 'PM';
+  collectionPeriod: 'AM' | 'PM';
 }
 
 export interface QuoteDayCarePlan {
@@ -522,6 +543,9 @@ export interface QuoteDayCarePlan {
   dropOffTime: string;
   collectionPeriod: 'AM' | 'PM';
   collectionTime: string;
+  // Set when several days were picked on the calendar; `date` and the
+  // periods above are then the first day's.
+  days?: QuoteDayCareDay[];
 }
 
 export interface QuoteBoardingPlan {
@@ -869,7 +893,9 @@ export interface PdfItemTableElement extends PdfElementBase {
 export interface PdfVisitTableElement extends PdfElementBase {
   type: 'visitTable';
   title: string;
-  rows: [string, string][];
+  // Set for a day-by-day table (header row); unset = label/value rows.
+  columns?: string[];
+  rows: string[][];
 }
 
 // Render-time only, like visitTable: the month of an invoice's bookings with

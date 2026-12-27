@@ -288,39 +288,49 @@ export class BoardingBookingsService {
     if (quote.dayCarePlan) {
       const plan = quote.dayCarePlan;
       const animalIds = plan.animals.map((a) => this.idOf(a));
-      const dayCarePlan: DayCareStayPlan = {
-        animals: animalIds,
-        date: plan.date,
-        dropOffPeriod: plan.dropOffPeriod as 'AM' | 'PM',
-        dropOffTime: plan.dropOffTime,
-        collectionPeriod: plan.collectionPeriod as 'AM' | 'PM',
-        collectionTime: plan.collectionTime,
-      };
-      const { stayId, bookings } = await this.dayBookingsService.createDayCareStay(dayCarePlan, invoiceId);
-      if (bookings.length === 0) return undefined;
-      const reference = await this.nextReference();
-      const created = await new this.boardingBookingModel({
-        reference,
-        customer: bookings[0].customer,
-        animals: animalIds,
-        type: 'dayCare',
-        startDate: plan.date,
-        dropOffTime: plan.dropOffTime,
-        endDate: plan.date,
-        pickUpTime: plan.collectionTime,
-        quote: quote._id,
-        stayId,
-        invoice: invoiceId,
-      }).save();
-      await this.auditLogService.record(
-        String(bookings[0].customer),
-        AuditEventType.BOOKING_CREATED,
-        'Booking created',
-        `${reference} (day care) created from accepted quote ${quote.quoteNumber}`,
-        undefined,
-        'Customer',
-      );
-      return created;
+      // One day-care booking per day: the days picked on the admin calendar,
+      // or just the plan's single date.
+      const days =
+        plan.days && plan.days.length > 0
+          ? [...plan.days].sort((a, b) => a.date.localeCompare(b.date))
+          : [{ date: plan.date, dropOffPeriod: plan.dropOffPeriod, collectionPeriod: plan.collectionPeriod }];
+      let first: BoardingBooking | undefined;
+      for (const day of days) {
+        const dayCarePlan: DayCareStayPlan = {
+          animals: animalIds,
+          date: day.date,
+          dropOffPeriod: day.dropOffPeriod as 'AM' | 'PM',
+          dropOffTime: plan.dropOffTime,
+          collectionPeriod: day.collectionPeriod as 'AM' | 'PM',
+          collectionTime: plan.collectionTime,
+        };
+        const { stayId, bookings } = await this.dayBookingsService.createDayCareStay(dayCarePlan, invoiceId);
+        if (bookings.length === 0) continue;
+        const reference = await this.nextReference();
+        const created = await new this.boardingBookingModel({
+          reference,
+          customer: bookings[0].customer,
+          animals: animalIds,
+          type: 'dayCare',
+          startDate: day.date,
+          dropOffTime: plan.dropOffTime,
+          endDate: day.date,
+          pickUpTime: plan.collectionTime,
+          quote: quote._id,
+          stayId,
+          invoice: invoiceId,
+        }).save();
+        await this.auditLogService.record(
+          String(bookings[0].customer),
+          AuditEventType.BOOKING_CREATED,
+          'Booking created',
+          `${reference} (day care) created from accepted quote ${quote.quoteNumber}`,
+          undefined,
+          'Customer',
+        );
+        first ??= created;
+      }
+      return first;
     }
     if (quote.boardingPlan) {
       const plan = quote.boardingPlan;

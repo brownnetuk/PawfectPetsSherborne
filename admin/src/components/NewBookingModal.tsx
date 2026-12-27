@@ -6,12 +6,23 @@ import CustomerPicker from './CustomerPicker';
 import DateInput from './DateInput';
 import { TimeReadout } from './DateTimeReadout';
 import Modal from './Modal';
+import DatePickerCalendar from './DatePickerCalendar';
+import DayPicksTable from './DayPicksTable';
+import type { RowProduct } from './DayPicksTable';
 import { addDays, buildVisitPlan, dateKey, parseYmd } from '../utils/visitPlan';
 import type { VisitCount, VisitDuration, VisitTime } from '../utils/visitPlan';
 import { annualLeaveOn, rangeOverlapsAnnualLeave } from '../utils/annualLeave';
-import { dayCareProductFor, isVisitProduct, visitCountForProduct } from '../utils/visitMapping';
+import { isVisitProduct, visitCountForProduct } from '../utils/visitMapping';
 import { chargesVisitTravel } from '../utils/travelLines';
-import type { Animal, AnnualLeave, Customer, DayBooking } from '../types';
+import {
+  dayCareProductForPick,
+  isFullDayCare,
+  visitPickMissingLabel,
+  visitPicksFromRange,
+  visitProductForPick,
+} from '../utils/dayPicks';
+import type { DayCareDayPick, VisitDayPick } from '../utils/dayPicks';
+import type { Animal, AnnualLeave, BankHoliday, Customer, DayBooking, Product, VisitMapping } from '../types';
 
 type Service = 'visits' | 'daycare' | 'boarding';
 
@@ -140,6 +151,18 @@ export default function NewBookingModal({
   const [boardingDropOffTime, setBoardingDropOffTime] = useState(boardingInitial?.dropOffTime ?? '');
   const [boardingEndDate, setBoardingEndDate] = useState(boardingInitial?.endDate ?? '');
   const [boardingPickUpTime, setBoardingPickUpTime] = useState(boardingInitial?.pickUpTime ?? '');
+  // "Show calendar": pick the booked days on a month calendar instead of a
+  // date range. Visits and Day Care then book exactly the picked days (gaps
+  // allowed), each with its own settings in the Dates and products table;
+  // Boarding's calendar just fills in its start and end dates.
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [visitPicks, setVisitPicks] = useState<VisitDayPick[]>([]);
+  const [dayCarePicks, setDayCarePicks] = useState<DayCareDayPick[]>([]);
+  const [pickData, setPickData] = useState<{ mapping: VisitMapping; bankHolidays: BankHoliday[]; products: Product[] } | null>(
+    null,
+  );
+  const usingVisitPicks = calendarOpen && service === 'visits';
+  const usingDayCarePicks = calendarOpen && service === 'daycare';
   // Set when editing an existing stay/booking -- submit deletes it first, then
   // recreates from the edited form.
   const editingStayId = boardingInitial?.stayId;
@@ -183,6 +206,76 @@ export default function NewBookingModal({
 
   function toggleAnimal(id: string) {
     setAnimalIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  function toggleCalendar() {
+    if (calendarOpen) {
+      setCalendarOpen(false);
+      return;
+    }
+    // Start from whatever the date fields already say.
+    if (visitPicks.length === 0 && startDate && endDate) {
+      setVisitPicks(
+        visitPicksFromRange(
+          startDate,
+          endDate,
+          visitsPerDay,
+          sameDayVisits ? visitsPerDay : visitsFirstDay,
+          sameDayVisits ? visitsPerDay : visitsLastDay,
+          visitDuration,
+          amPmFirstDay,
+          amPmLastDay,
+        ),
+      );
+    }
+    if (dayCarePicks.length === 0 && dayCareDate) {
+      setDayCarePicks([{ date: dayCareDate, dropOffPeriod, collectionPeriod }]);
+    }
+    setCalendarOpen(true);
+    if (!pickData) {
+      Promise.all([api.getVisitMapping(), api.listBankHolidays(), api.listProducts()])
+        .then(([mapping, bankHolidays, products]) => setPickData({ mapping, bankHolidays, products }))
+        .catch(() => {
+          // The table shows "Loading" until this works; saving resolves products itself.
+        });
+    }
+  }
+
+  function annualLeaveReason(key: string): string | undefined {
+    const leave = annualLeaveOn(parseYmd(key), annualLeave);
+    return leave ? `Annual Leave (${leave.name})` : undefined;
+  }
+
+  function productName(id: string | null, missing: string): RowProduct {
+    if (!pickData) return { name: 'Loading…' };
+    if (!id) return { name: null, missing };
+    return { name: pickData.products.find((p) => p._id === id)?.name ?? 'Unknown product' };
+  }
+
+  function visitRowProduct(pick: VisitDayPick): RowProduct {
+    if (!pickData) return { name: 'Loading…' };
+    return productName(
+      visitProductForPick(pickData.mapping, pickData.bankHolidays, pick),
+      `Nothing set in Settings > Bookings > Visits for ${visitPickMissingLabel(pickData.bankHolidays, pick)}`,
+    );
+  }
+
+  function dayCareRowProduct(pick: DayCareDayPick): RowProduct {
+    if (!pickData) return { name: 'Loading…' };
+    return productName(
+      dayCareProductForPick(pickData.mapping, pick),
+      `Nothing set in Settings > Bookings > Day Care for ${isFullDayCare(pick) ? 'Full Day' : 'Half Day'}`,
+    );
+  }
+
+  // New days take the form's current defaults; days already picked keep theirs.
+  function changeVisitDays(keys: string[]) {
+    const byDate = new Map(visitPicks.map((p) => [p.date, p]));
+    setVisitPicks(keys.map((date) => byDate.get(date) ?? { date, visits: visitsPerDay, duration: visitDuration }));
+  }
+  function changeDayCareDays(keys: string[]) {
+    const byDate = new Map(dayCarePicks.map((p) => [p.date, p]));
+    setDayCarePicks(keys.map((date) => byDate.get(date) ?? { date, dropOffPeriod, collectionPeriod }));
   }
 
   // Deletes every day of the detected range for the animal this modal was
@@ -264,18 +357,28 @@ export default function NewBookingModal({
   }
 
   async function submitVisits() {
-    if (!startDate || !endDate) {
+    const picks = [...visitPicks].sort((a, b) => a.date.localeCompare(b.date));
+    if (usingVisitPicks) {
+      if (picks.length === 0) {
+        setError('Pick at least one day on the calendar.');
+        return;
+      }
+    } else if (!startDate || !endDate) {
       setError('Choose a start and end date.');
       return;
     }
-    const start = parseYmd(startDate);
-    const end = parseYmd(endDate);
+    const start = parseYmd(usingVisitPicks ? picks[0].date : startDate);
+    const end = parseYmd(usingVisitPicks ? picks[picks.length - 1].date : endDate);
     if (end < start) {
       setError('End date must be on or after the start date.');
       return;
     }
-    if (rangeOverlapsAnnualLeave(start, end, annualLeave)) {
-      setError('This date range overlaps a day marked as Annual Leave in Settings > Invoices. Bookings are blocked on those days.');
+    if (
+      usingVisitPicks
+        ? picks.some((p) => annualLeaveOn(parseYmd(p.date), annualLeave))
+        : rangeOverlapsAnnualLeave(start, end, annualLeave)
+    ) {
+      setError('This booking includes a day marked as Annual Leave in Settings > Invoices. Bookings are blocked on those days.');
       return;
     }
 
@@ -284,19 +387,33 @@ export default function NewBookingModal({
       const [mapping, bankHolidays] = await Promise.all([api.getVisitMapping(), api.listBankHolidays()]);
 
       // Shared across every selected animal -- the product for a given day
-      // doesn't depend on which animal is being booked.
-      const { plan, missing } = buildVisitPlan(
-        start,
-        end,
-        visitsPerDay,
-        sameDayVisits ? visitsPerDay : visitsFirstDay,
-        sameDayVisits ? visitsPerDay : visitsLastDay,
-        visitDuration,
-        mapping,
-        bankHolidays,
-        amPmFirstDay,
-        amPmLastDay,
-      );
+      // doesn't depend on which animal is being booked. Calendar-picked days
+      // carry their own visit count, length and AM/PM.
+      const { plan, missing } = usingVisitPicks
+        ? (() => {
+            const missingSet = new Set<string>();
+            const days = picks.flatMap((p) => {
+              const productId = visitProductForPick(mapping, bankHolidays, p);
+              if (!productId) {
+                missingSet.add(visitPickMissingLabel(bankHolidays, p));
+                return [];
+              }
+              return [{ date: parseYmd(p.date), productId, visitTime: p.visits === '1' ? p.visitTime : undefined }];
+            });
+            return { plan: days, missing: [...missingSet] };
+          })()
+        : buildVisitPlan(
+            start,
+            end,
+            visitsPerDay,
+            sameDayVisits ? visitsPerDay : visitsFirstDay,
+            sameDayVisits ? visitsPerDay : visitsLastDay,
+            visitDuration,
+            mapping,
+            bankHolidays,
+            amPmFirstDay,
+            amPmLastDay,
+          );
 
       if (missing.length > 0) {
         setError(`No product is configured in Settings > Bookings > Visits for: ${missing.join(', ')}.`);
@@ -474,55 +591,73 @@ export default function NewBookingModal({
   }
 
   async function submitDayCare() {
-    if (!dayCareDate || !dropOffTime || !collectionTime) {
-      setError('Choose a date, and both a drop off and collection time.');
+    // One day from the Date field, or every day picked on the calendar.
+    const days: DayCareDayPick[] = usingDayCarePicks
+      ? [...dayCarePicks].sort((a, b) => a.date.localeCompare(b.date))
+      : dayCareDate
+        ? [{ date: dayCareDate, dropOffPeriod, collectionPeriod }]
+        : [];
+    if (days.length === 0 || !dropOffTime || !collectionTime) {
+      setError(
+        usingDayCarePicks
+          ? 'Pick at least one day on the calendar, and choose both a drop off and collection time.'
+          : 'Choose a date, and both a drop off and collection time.',
+      );
       return;
     }
-    const date = parseYmd(dayCareDate);
-    const leave = annualLeaveOn(date, annualLeave);
-    if (leave) {
-      setError(`This date is marked as Annual Leave (${leave.name}) in Settings > Invoices. Bookings are blocked on that day.`);
-      return;
+    for (const day of days) {
+      const leave = annualLeaveOn(parseYmd(day.date), annualLeave);
+      if (leave) {
+        setError(`${day.date.split('-').reverse().join('/')} is marked as Annual Leave (${leave.name}) in Settings > Invoices. Bookings are blocked on that day.`);
+        return;
+      }
     }
 
     setBusy(true);
     try {
       const mapping = await api.getVisitMapping();
-      const productId = dayCareProductFor(mapping, dropOffPeriod, collectionPeriod);
-      if (!productId) {
-        const isFullDay = dropOffPeriod === 'AM' && collectionPeriod === 'PM';
-        setError(`No product is configured in Settings > Bookings > Day Care for: ${isFullDay ? 'Full Day' : 'Half Day'}.`);
-        setBusy(false);
-        return;
+      const products = new Map<string, string>();
+      for (const day of days) {
+        const productId = dayCareProductForPick(mapping, day);
+        if (!productId) {
+          setError(`No product is configured in Settings > Bookings > Day Care for: ${isFullDayCare(day) ? 'Full Day' : 'Half Day'}.`);
+          setBusy(false);
+          return;
+        }
+        products.set(day.date, productId);
       }
 
       // Editing a day-care booking = delete it first (incl. any travel row),
       // then recreate. A shared stayId links the day-care row to its travel row.
       if (editingDayCareStayId) await api.deleteStay(editingDayCareStayId);
 
-      const existing = await api.listDayBookings(dateKey(date), dateKey(addDays(date, 1)));
+      const first = parseYmd(days[0].date);
+      const last = parseYmd(days[days.length - 1].date);
+      const existing = await api.listDayBookings(dateKey(first), dateKey(addDays(last, 1)));
       const existingByKey = new Map(existing.map((b) => [`${animalId(b.animal)}|${dateKey(new Date(b.date))}`, b]));
 
       let created = 0;
       let skipped = 0;
-      for (const id of animalIds) {
-        if (existingByKey.has(`${id}|${dateKey(date)}`)) {
-          skipped++;
-          continue;
+      for (const day of days) {
+        for (const id of animalIds) {
+          if (existingByKey.has(`${id}|${day.date}`)) {
+            skipped++;
+            continue;
+          }
+          const stayId = crypto.randomUUID();
+          await api.createDayBooking({
+            animal: id,
+            date: day.date,
+            product: products.get(day.date)!,
+            quantity: 1,
+            dropOffPeriod: day.dropOffPeriod,
+            dropOffTime,
+            collectionPeriod: day.collectionPeriod,
+            collectionTime,
+            stayId,
+          });
+          created++;
         }
-        const stayId = crypto.randomUUID();
-        await api.createDayBooking({
-          animal: id,
-          date: dateKey(date),
-          product: productId,
-          quantity: 1,
-          dropOffPeriod,
-          dropOffTime,
-          collectionPeriod,
-          collectionTime,
-          stayId,
-        });
-        created++;
       }
 
       setResult({ created, updated: 0, deleted: 0, skipped });
@@ -674,8 +809,30 @@ export default function NewBookingModal({
     else onCreatedProp();
   }
 
+  const calendarToggle = (
+    <div className="dp-toggle-row">
+      <button
+        type="button"
+        className={`btn btn-sm btn-secondary dp-toggle${calendarOpen ? ' btn-on' : ''}`}
+        onClick={toggleCalendar}
+        aria-expanded={calendarOpen}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+          <path d="M3 9.5h18M8 2.5v4M16 2.5v4" />
+        </svg>
+        {calendarOpen ? 'Hide calendar' : 'Show calendar'}
+      </button>
+    </div>
+  );
+
   return (
-    <Modal title={initial || boardingInitial || dayCareInitial ? 'Update Booking' : 'New Booking'} onClose={onClose} wide={linkedInvoices.length > 0}>
+    <Modal
+      title={initial || boardingInitial || dayCareInitial ? 'Update Booking' : 'New Booking'}
+      onClose={onClose}
+      wide={linkedInvoices.length > 0}
+      xl={calendarOpen}
+    >
       {error && <div className="error-banner">{error}</div>}
       {result && (
         <div className="error-banner" style={{ background: 'var(--sage-badge, #d9f2e3)', color: 'var(--brand-green)' }}>
@@ -694,6 +851,8 @@ export default function NewBookingModal({
         </div>
       )}
       <form onSubmit={handleSubmit}>
+        <div className={calendarOpen ? 'dp-layout' : undefined}>
+        <div className={calendarOpen ? 'dp-form' : undefined}>
         <div className="field">
           <label>Customer</label>
           <CustomerPicker customers={customers} animals={animals} value={custId} onChange={handleCustomerChange} />
@@ -748,6 +907,14 @@ export default function NewBookingModal({
                 </select>
               </div>
             </div>
+            {calendarOpen && (
+              <div className="field-hint" style={{ fontSize: '0.8rem', color: 'var(--muted)', margin: '-8px 0 12px' }}>
+                Each day you pick starts with these. You can change any day in the table below.
+              </div>
+            )}
+            {calendarToggle}
+            {!calendarOpen && (
+            <>
             <div className="field-row" style={{ gridTemplateColumns: '1.4fr 1fr 1fr' }}>
               <div className="field">
                 <label style={ROW_LABEL_STYLE}>Start Date</label>
@@ -804,14 +971,19 @@ export default function NewBookingModal({
                 </>
               )}
             </div>
+            </>
+            )}
           </>
         )}
         {service === 'daycare' && (
           <>
-            <div className="field">
-              <label>Date</label>
-              <DateInput value={dayCareDate} onChange={setDayCareDate} required />
-            </div>
+            {calendarToggle}
+            {!calendarOpen && (
+              <div className="field">
+                <label>Date</label>
+                <DateInput value={dayCareDate} onChange={setDayCareDate} required />
+              </div>
+            )}
             <div className="field-row">
               <div className="field">
                 <label>Drop Off</label>
@@ -844,6 +1016,7 @@ export default function NewBookingModal({
         )}
         {service === 'boarding' && (
           <>
+            {calendarToggle}
             <div className="field-row">
               <div className="field">
                 <label>Start Date</label>
@@ -879,6 +1052,56 @@ export default function NewBookingModal({
               </div>
             </div>
           </>
+        )}
+        </div>
+        {calendarOpen && service === 'visits' && (
+          <DatePickerCalendar
+            mode="multi"
+            selected={visitPicks.map((p) => p.date)}
+            onChange={changeVisitDays}
+            bankHolidays={pickData?.bankHolidays}
+            blockedReason={annualLeaveReason}
+            subLabel={(key) => {
+              const pick = visitPicks.find((p) => p.date === key);
+              return pick ? (pick.visits === '2' ? 'AM+PM' : pick.visitTime) : undefined;
+            }}
+          />
+        )}
+        {calendarOpen && service === 'daycare' && (
+          <DatePickerCalendar
+            mode="multi"
+            selected={dayCarePicks.map((p) => p.date)}
+            onChange={changeDayCareDays}
+            bankHolidays={pickData?.bankHolidays}
+            blockedReason={annualLeaveReason}
+            subLabel={(key) => {
+              const pick = dayCarePicks.find((p) => p.date === key);
+              return pick ? (isFullDayCare(pick) ? 'Full' : 'Half') : undefined;
+            }}
+          />
+        )}
+        {calendarOpen && service === 'boarding' && (
+          <DatePickerCalendar
+            mode="range"
+            start={boardingStartDate}
+            end={boardingEndDate}
+            onChange={(start, end) => {
+              setBoardingStartDate(start);
+              setBoardingEndDate(end);
+            }}
+            startWord="drop-off day"
+            endWord="pick-up day"
+            bankHolidays={pickData?.bankHolidays}
+            blockedReason={annualLeaveReason}
+            subLabel={(key) =>
+              key === boardingStartDate ? boardingDropOffTime || 'Drop off' : key === boardingEndDate ? boardingPickUpTime || 'Pick up' : undefined
+            }
+          />
+        )}
+        </div>
+        {usingVisitPicks && <DayPicksTable kind="visits" picks={visitPicks} onChange={setVisitPicks} productFor={visitRowProduct} />}
+        {usingDayCarePicks && (
+          <DayPicksTable kind="dayCare" picks={dayCarePicks} onChange={setDayCarePicks} productFor={dayCareRowProduct} />
         )}
         <div className="modal-actions" style={{ justifyContent: initial ? 'space-between' : 'flex-end' }}>
           {initial && (

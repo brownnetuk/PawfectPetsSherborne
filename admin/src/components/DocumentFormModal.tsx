@@ -6,11 +6,23 @@ import CustomerPicker from './CustomerPicker';
 import ManualCustomerModal from './ManualCustomerModal';
 import type { ManualCustomer } from './ManualCustomerModal';
 import Modal from './Modal';
+import DatePickerCalendar from './DatePickerCalendar';
+import DayPicksTable from './DayPicksTable';
+import type { RowProduct } from './DayPicksTable';
 import SendPreviewModal from './SendPreviewModal';
 import { ChevronDownIcon } from './icons';
 import { buildVisitPlan, parseYmd as parseVisitYmd } from '../utils/visitPlan';
 import type { VisitCount, VisitDuration } from '../utils/visitPlan';
 import { dayCareProductFor } from '../utils/visitMapping';
+import {
+  dayCareProductForPick,
+  isFullDayCare,
+  lineItemsFromProducts,
+  visitPickMissingLabel,
+  visitPicksFromRange,
+  visitProductForPick,
+} from '../utils/dayPicks';
+import type { DayCareDayPick, VisitDayPick } from '../utils/dayPicks';
 import {
   travelProductForCustomer,
   travelQuantityForCustomer,
@@ -418,6 +430,10 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
   const [visitsLastDay, setVisitsLastDay] = useState<VisitCount>(existingVisitPlan?.visitsLastDay ?? '1');
   const [visitError, setVisitError] = useState<string | null>(null);
   const [visitSaved, setVisitSaved] = useState(false);
+  // "Show calendar": pick the quoted days one by one (gaps allowed), each with
+  // its own visit count, length and AM/PM -- saved on the plan as `days`.
+  const [visitCalendarOpen, setVisitCalendarOpen] = useState(!!existingVisitPlan?.days?.length);
+  const [visitPicks, setVisitPicks] = useState<VisitDayPick[]>(existingVisitPlan?.days ?? []);
 
   // Quote-only: same idea as Visits above, for a single Day Care day --
   // mirrors the New Booking modal's Day Care fields.
@@ -433,6 +449,10 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
   const [collectionTime, setCollectionTime] = useState(existingDayCarePlan?.collectionTime ?? '');
   const [dayCareError, setDayCareError] = useState<string | null>(null);
   const [dayCareSaved, setDayCareSaved] = useState(false);
+  // Same "Show calendar" for Day Care: several days, each Full or Half Day by
+  // its own drop-off/collection periods; the clock times are shared.
+  const [dayCareCalendarOpen, setDayCareCalendarOpen] = useState(!!existingDayCarePlan?.days?.length);
+  const [dayCarePicks, setDayCarePicks] = useState<DayCareDayPick[]>(existingDayCarePlan?.days ?? []);
 
   // Quote-only: same idea again, for a Boarding stay -- mirrors the New
   // Booking modal's Boarding fields, including the backend boarding-plan
@@ -622,6 +642,72 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
     }
   }
 
+  function toggleVisitCalendar() {
+    if (!visitCalendarOpen && visitPicks.length === 0 && visitStartDate && visitEndDate) {
+      setVisitPicks(
+        visitPicksFromRange(visitStartDate, visitEndDate, visitsPerDay, visitsFirstDay, visitsLastDay, visitDuration),
+      );
+    }
+    setVisitCalendarOpen((v) => !v);
+  }
+  function toggleDayCareCalendar() {
+    if (!dayCareCalendarOpen && dayCarePicks.length === 0 && dayCareDate) {
+      setDayCarePicks([{ date: dayCareDate, dropOffPeriod, collectionPeriod }]);
+    }
+    setDayCareCalendarOpen((v) => !v);
+  }
+  function changeVisitDays(keys: string[]) {
+    const byDate = new Map(visitPicks.map((p) => [p.date, p]));
+    setVisitPicks(keys.map((date) => byDate.get(date) ?? { date, visits: visitsPerDay, duration: visitDuration }));
+  }
+  function changeDayCareDays(keys: string[]) {
+    const byDate = new Map(dayCarePicks.map((p) => [p.date, p]));
+    setDayCarePicks(keys.map((date) => byDate.get(date) ?? { date, dropOffPeriod, collectionPeriod }));
+  }
+  function rowProduct(id: string | null, missing: string): RowProduct {
+    if (!visitMapping) return { name: 'Loading…' };
+    if (!id) return { name: null, missing };
+    return { name: products.find((p) => p._id === id)?.name ?? 'Unknown product' };
+  }
+  function visitRowProduct(pick: VisitDayPick): RowProduct {
+    if (!visitMapping) return { name: 'Loading…' };
+    return rowProduct(
+      visitProductForPick(visitMapping, bankHolidays, pick),
+      `Nothing set in Settings > Bookings > Visits for ${visitPickMissingLabel(bankHolidays, pick)}`,
+    );
+  }
+  function dayCareRowProduct(pick: DayCareDayPick): RowProduct {
+    if (!visitMapping) return { name: 'Loading…' };
+    return rowProduct(
+      dayCareProductForPick(visitMapping, pick),
+      `Nothing set in Settings > Bookings > Day Care for ${isFullDayCare(pick) ? 'Full Day' : 'Half Day'}`,
+    );
+  }
+
+  // Calendar-picked visit days -> line items (days x pets, by product).
+  function saveVisitPicks() {
+    if (visitPicks.length === 0) {
+      setVisitError('Pick at least one day on the calendar.');
+      return;
+    }
+    if (!visitMapping) {
+      setVisitError('Still loading the Visits configuration -- try again in a moment.');
+      return;
+    }
+    const missing = new Set<string>();
+    const ids = visitPicks.map((p) => {
+      const id = visitProductForPick(visitMapping, bankHolidays, p);
+      if (!id) missing.add(visitPickMissingLabel(bankHolidays, p));
+      return id;
+    });
+    if (missing.size > 0) {
+      setVisitError(`No product is configured in Settings > Bookings > Visits for: ${[...missing].join(', ')}.`);
+      return;
+    }
+    setLineItems((prev) => mergeLineItemsByProduct(prev, lineItemsFromProducts(ids, products, visitAnimalIds.length)));
+    setVisitSaved(true);
+  }
+
   // Computes the same day-by-day product plan New Booking uses, then
   // aggregates it (summed across every selected animal and day, by product)
   // into line items -- merged into whatever's already in the Item Table
@@ -632,6 +718,10 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
     setVisitSaved(false);
     if (visitAnimalIds.length === 0) {
       setVisitError('Choose at least one animal.');
+      return;
+    }
+    if (visitCalendarOpen) {
+      saveVisitPicks();
       return;
     }
     if (!visitStartDate || !visitEndDate) {
@@ -686,6 +776,27 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
     setDayCareSaved(false);
     if (dayCareAnimalIds.length === 0) {
       setDayCareError('Choose at least one animal.');
+      return;
+    }
+    if (dayCareCalendarOpen) {
+      if (dayCarePicks.length === 0 || !dropOffTime || !collectionTime) {
+        setDayCareError('Pick at least one day on the calendar, and choose both a drop off and collection time.');
+        return;
+      }
+      if (!visitMapping) {
+        setDayCareError('Still loading the Day Care configuration -- try again in a moment.');
+        return;
+      }
+      const ids = dayCarePicks.map((p) => dayCareProductForPick(visitMapping, p));
+      const missingPick = dayCarePicks.find((_, i) => !ids[i]);
+      if (missingPick) {
+        setDayCareError(
+          `No product is configured in Settings > Bookings > Day Care for: ${isFullDayCare(missingPick) ? 'Full Day' : 'Half Day'}.`,
+        );
+        return;
+      }
+      setLineItems((prev) => mergeLineItemsByProduct(prev, lineItemsFromProducts(ids, products, dayCareAnimalIds.length)));
+      setDayCareSaved(true);
       return;
     }
     if (!dayCareDate || !dropOffTime || !collectionTime) {
@@ -800,8 +911,21 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
         // on the calendar; null clears a plan staff have emptied out. A quote
         // only ever carries one of the three (the toggles are mutually
         // exclusive), so whichever section isn't showing sends null.
+        const sortedVisitPicks = [...visitPicks].sort((a, b) => a.date.localeCompare(b.date));
+        const sortedDayCarePicks = [...dayCarePicks].sort((a, b) => a.date.localeCompare(b.date));
         const visitPlan =
-          showVisits && visitAnimalIds.length > 0 && visitStartDate && visitEndDate
+          showVisits && visitAnimalIds.length > 0 && visitCalendarOpen && sortedVisitPicks.length > 0
+            ? {
+                animals: visitAnimalIds,
+                startDate: sortedVisitPicks[0].date,
+                endDate: sortedVisitPicks[sortedVisitPicks.length - 1].date,
+                visitsPerDay,
+                visitsFirstDay: sortedVisitPicks[0].visits,
+                visitsLastDay: sortedVisitPicks[sortedVisitPicks.length - 1].visits,
+                visitDuration,
+                days: sortedVisitPicks,
+              }
+            : showVisits && !visitCalendarOpen && visitAnimalIds.length > 0 && visitStartDate && visitEndDate
             ? {
                 animals: visitAnimalIds,
                 startDate: visitStartDate,
@@ -813,9 +937,19 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
               }
             : null;
         const dayCarePlan =
-          showDayCare && dayCareAnimalIds.length > 0 && dayCareDate && dropOffTime && collectionTime
-            ? { animals: dayCareAnimalIds, date: dayCareDate, dropOffPeriod, dropOffTime, collectionPeriod, collectionTime }
-            : null;
+          showDayCare && dayCareCalendarOpen && dayCareAnimalIds.length > 0 && sortedDayCarePicks.length > 0 && dropOffTime && collectionTime
+            ? {
+                animals: dayCareAnimalIds,
+                date: sortedDayCarePicks[0].date,
+                dropOffPeriod: sortedDayCarePicks[0].dropOffPeriod,
+                dropOffTime,
+                collectionPeriod: sortedDayCarePicks[0].collectionPeriod,
+                collectionTime,
+                days: sortedDayCarePicks,
+              }
+            : showDayCare && !dayCareCalendarOpen && dayCareAnimalIds.length > 0 && dayCareDate && dropOffTime && collectionTime
+              ? { animals: dayCareAnimalIds, date: dayCareDate, dropOffPeriod, dropOffTime, collectionPeriod, collectionTime }
+              : null;
         const boardingPlan =
           showBoarding && boardingAnimalIds.length > 0 && boardingStartDate && boardingEndDate && boardingDropOffTime && boardingPickUpTime
             ? {
@@ -1004,8 +1138,9 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
           <div className="card">
             <div className="section-title">Visits</div>
             <p style={{ color: 'var(--muted)', fontSize: '0.88rem', marginTop: -6 }}>
-              Populates the line items below from a date range, using Settings &gt; Bookings &gt; Visits. When the
-              customer accepts the quote, these visits are booked on the calendar automatically.
+              Populates the line items below from a date range, or from days picked on the calendar, using Settings
+              &gt; Bookings &gt; Visits. When the customer accepts the quote, these visits are booked on the calendar
+              automatically.
             </p>
             {visitError && <div className="error-banner">{visitError}</div>}
             <div className="field">
@@ -1050,6 +1185,38 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
                 </select>
               </div>
             </div>
+            <div className="dp-toggle-row">
+              <button
+                type="button"
+                className={`btn btn-sm btn-secondary dp-toggle${visitCalendarOpen ? ' btn-on' : ''}`}
+                onClick={toggleVisitCalendar}
+                aria-expanded={visitCalendarOpen}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+                  <path d="M3 9.5h18M8 2.5v4M16 2.5v4" />
+                </svg>
+                {visitCalendarOpen ? 'Hide calendar' : 'Show calendar'}
+              </button>
+            </div>
+            {visitCalendarOpen ? (
+              <>
+                <div style={{ maxWidth: 480 }}>
+                  <DatePickerCalendar
+                    mode="multi"
+                    selected={visitPicks.map((p) => p.date)}
+                    onChange={changeVisitDays}
+                    bankHolidays={bankHolidays}
+                    subLabel={(key) => {
+                      const pick = visitPicks.find((p) => p.date === key);
+                      return pick ? (pick.visits === '2' ? 'AM+PM' : pick.visitTime) : undefined;
+                    }}
+                  />
+                </div>
+                <DayPicksTable kind="visits" picks={visitPicks} onChange={setVisitPicks} productFor={visitRowProduct} />
+              </>
+            ) : (
+            <>
             <div className="field-row">
               <div className="field">
                 <label>Start Date</label>
@@ -1076,6 +1243,8 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
                 </select>
               </div>
             </div>
+            </>
+            )}
             <div className="modal-actions" style={{ justifyContent: 'flex-start', alignItems: 'center' }}>
               <button type="button" className="btn btn-primary" onClick={handleSaveVisits}>
                 Save
@@ -1093,8 +1262,8 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
           <div className="card">
             <div className="section-title">Day Care</div>
             <p style={{ color: 'var(--muted)', fontSize: '0.88rem', marginTop: -6 }}>
-              Populates the line items below from a single day's drop off/collection times, using Settings &gt;
-              Bookings &gt; Day Care. When the customer accepts the quote, this is booked on the calendar
+              Populates the line items below from one day, or several days picked on the calendar, using Settings
+              &gt; Bookings &gt; Day Care. When the customer accepts the quote, this is booked on the calendar
               automatically.
             </p>
             {dayCareError && <div className="error-banner">{dayCareError}</div>}
@@ -1123,10 +1292,26 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
                 </div>
               )}
             </div>
-            <div className="field">
-              <label>Date</label>
-              <DateInput value={dayCareDate} onChange={setDayCareDate} />
+            <div className="dp-toggle-row">
+              <button
+                type="button"
+                className={`btn btn-sm btn-secondary dp-toggle${dayCareCalendarOpen ? ' btn-on' : ''}`}
+                onClick={toggleDayCareCalendar}
+                aria-expanded={dayCareCalendarOpen}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="4.5" width="18" height="16.5" rx="2.5" />
+                  <path d="M3 9.5h18M8 2.5v4M16 2.5v4" />
+                </svg>
+                {dayCareCalendarOpen ? 'Hide calendar' : 'Show calendar'}
+              </button>
             </div>
+            {!dayCareCalendarOpen && (
+              <div className="field">
+                <label>Date</label>
+                <DateInput value={dayCareDate} onChange={setDayCareDate} />
+              </div>
+            )}
             <div className="field-row">
               <div className="field">
                 <label>Drop Off</label>
@@ -1160,6 +1345,23 @@ export default function DocumentFormModal({ kind, existing, presetCustomerId, pr
                 <TimeReadout value={collectionTime} />
               </div>
             </div>
+            {dayCareCalendarOpen && (
+              <>
+                <div style={{ maxWidth: 480 }}>
+                  <DatePickerCalendar
+                    mode="multi"
+                    selected={dayCarePicks.map((p) => p.date)}
+                    onChange={changeDayCareDays}
+                    bankHolidays={bankHolidays}
+                    subLabel={(key) => {
+                      const pick = dayCarePicks.find((p) => p.date === key);
+                      return pick ? (isFullDayCare(pick) ? 'Full' : 'Half') : undefined;
+                    }}
+                  />
+                </div>
+                <DayPicksTable kind="dayCare" picks={dayCarePicks} onChange={setDayCarePicks} productFor={dayCareRowProduct} />
+              </>
+            )}
             <div className="modal-actions" style={{ justifyContent: 'flex-start', alignItems: 'center' }}>
               <button type="button" className="btn btn-primary" onClick={handleSaveDayCare}>
                 Save
